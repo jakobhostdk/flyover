@@ -1,0 +1,1049 @@
+// Flyover — a toy flight over home.
+// CesiumJS globe, simple controls, autopilot, waypoint ribbon,
+// morphs plane → car → boat based on what's beneath you.
+// No crashing. Only cruising.
+
+(() => {
+  "use strict";
+
+  // ------------------------------------------------------------
+  //  Config (persisted via localStorage)
+  // ------------------------------------------------------------
+  const CONFIG_KEY = "flyover.config.v1";
+  const loadConfig = () => {
+    try { return JSON.parse(localStorage.getItem(CONFIG_KEY)) || {}; }
+    catch { return {}; }
+  };
+  const saveConfig = (c) => localStorage.setItem(CONFIG_KEY, JSON.stringify(c));
+
+  // ------------------------------------------------------------
+  //  DOM shortcuts
+  // ------------------------------------------------------------
+  const $ = (id) => document.getElementById(id);
+  const setup = $("setup");
+  const startBtn = $("startBtn");
+  const cog = $("cog");
+
+  // ------------------------------------------------------------
+  //  Google Sign-In (optional) — only engages if a client ID
+  //  was injected at container start via /config.js.
+  // ------------------------------------------------------------
+  const USER_KEY = "flyover.user.v1";
+  const GOOGLE_CLIENT_ID = (window.FLYOVER_CONFIG && window.FLYOVER_CONFIG.googleClientId) || "";
+
+  function loadUser() {
+    try { return JSON.parse(localStorage.getItem(USER_KEY)); } catch { return null; }
+  }
+  function saveUser(u) {
+    if (u) localStorage.setItem(USER_KEY, JSON.stringify(u));
+    else   localStorage.removeItem(USER_KEY);
+  }
+  function b64urlDecode(s) {
+    s = s.replace(/-/g, "+").replace(/_/g, "/");
+    while (s.length % 4) s += "=";
+    return atob(s);
+  }
+
+  function renderUserChip() {
+    const user = loadUser();
+    const userEl = $("user");
+    const signInEl = $("signIn");
+    if (!userEl || !signInEl) return;
+    if (user) {
+      userEl.hidden = false;
+      signInEl.hidden = true;
+      $("userAvatar").src = user.picture || "";
+      $("userName").textContent = user.name ? user.name.split(" ")[0] : user.email || "Pilot";
+    } else {
+      userEl.hidden = true;
+      // Show the sign-in button only if the deploy actually configured OAuth
+      signInEl.hidden = !GOOGLE_CLIENT_ID;
+    }
+  }
+
+  window.handleGoogleCredential = function (resp) {
+    try {
+      const payload = JSON.parse(b64urlDecode(resp.credential.split(".")[1]));
+      saveUser({
+        sub: payload.sub,
+        email: payload.email,
+        name: payload.name,
+        picture: payload.picture,
+      });
+      renderUserChip();
+    } catch (e) {
+      console.error("Google sign-in parse failed", e);
+    }
+  };
+
+  function initGoogleSignIn() {
+    if (!GOOGLE_CLIENT_ID) return;
+    if (!window.google || !window.google.accounts || !window.google.accounts.id) {
+      setTimeout(initGoogleSignIn, 250);
+      return;
+    }
+    window.google.accounts.id.initialize({
+      client_id: GOOGLE_CLIENT_ID,
+      callback: window.handleGoogleCredential,
+      auto_select: true,
+    });
+    const btn = $("signIn");
+    if (btn) {
+      btn.addEventListener("click", () => {
+        window.google.accounts.id.prompt();
+      });
+    }
+    // Trigger silent "one-tap" if not signed in yet
+    if (!loadUser()) window.google.accounts.id.prompt();
+  }
+
+  $("signOut").addEventListener("click", () => {
+    saveUser(null);
+    if (window.google?.accounts?.id) {
+      window.google.accounts.id.disableAutoSelect();
+    }
+    renderUserChip();
+  });
+
+  renderUserChip();
+  initGoogleSignIn();
+
+  // ------------------------------------------------------------
+  //  Setup screen
+  // ------------------------------------------------------------
+  const cfg = loadConfig();
+  if (cfg.homeLat != null) $("homeLat").value = cfg.homeLat;
+  if (cfg.homeLon != null) $("homeLon").value = cfg.homeLon;
+  if (cfg.apiKey) $("apiKey").value = cfg.apiKey;
+  if (cfg.ionToken && $("ionToken")) $("ionToken").value = cfg.ionToken;
+
+  startBtn.addEventListener("click", () => {
+    const lat = parseFloat($("homeLat").value) || 55.6761;
+    const lon = parseFloat($("homeLon").value) || 12.5683;
+    const apiKey = ($("apiKey").value || "").trim();
+    const ionToken = ($("ionToken") && $("ionToken").value || cfg.ionToken || "").trim();
+    const config = { homeLat: lat, homeLon: lon, apiKey, ionToken };
+    saveConfig(config);
+    setup.classList.add("hidden");
+    launch(config);
+  });
+  cog.addEventListener("click", () => setup.classList.remove("hidden"));
+
+  // Auto-launch if config already there
+  if (cfg.homeLat != null && cfg.homeLon != null) {
+    // allow a tick so Cesium's script loads
+    requestAnimationFrame(() => {
+      setup.classList.add("hidden");
+      launch(cfg);
+    });
+  }
+
+  // ------------------------------------------------------------
+  //  Math helpers
+  // ------------------------------------------------------------
+  const R_EARTH = 6_371_000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const toDeg = (r) => (r * 180) / Math.PI;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const lerp  = (a, b, t) => a + (b - a) * clamp(t, 0, 1);
+
+  function haversine(lat1, lon1, lat2, lon2) {
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+    return 2 * R_EARTH * Math.asin(Math.sqrt(a));
+  }
+  function bearingDeg(lat1, lon1, lat2, lon2) {
+    const dLon = toRad(lon2 - lon1);
+    const y = Math.sin(dLon) * Math.cos(toRad(lat2));
+    const x =
+      Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+      Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLon);
+    return (toDeg(Math.atan2(y, x)) + 360) % 360;
+  }
+  function moveByBearing(lat, lon, bearing, meters) {
+    const br = toRad(bearing);
+    const d = meters / R_EARTH;
+    const lat1 = toRad(lat), lon1 = toRad(lon);
+    const lat2 = Math.asin(
+      Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(br)
+    );
+    const lon2 =
+      lon1 +
+      Math.atan2(
+        Math.sin(br) * Math.sin(d) * Math.cos(lat1),
+        Math.cos(d) - Math.sin(lat1) * Math.sin(lat2)
+      );
+    return { lat: toDeg(lat2), lon: toDeg(lon2) };
+  }
+  function shortestAngle(target, current) {
+    let diff = target - current;
+    while (diff > 180) diff -= 360;
+    while (diff < -180) diff += 360;
+    return diff;
+  }
+
+  // ------------------------------------------------------------
+  //  SVG → data URL for billboards
+  // ------------------------------------------------------------
+  const svgUrl = (svg) => "data:image/svg+xml;utf8," + encodeURIComponent(svg);
+
+  // Cartoonish 3/4 rear-view sprites — the chase cam looks
+  // straight up the tail, so these are drawn from behind with
+  // a chubby, toyish face.
+  const PLANE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="190" viewBox="0 0 200 190">
+    <!-- squashy ground shadow -->
+    <ellipse cx="100" cy="180" rx="76" ry="7" fill="rgba(14,59,67,0.28)"/>
+
+    <!-- propeller spinning ahead of the nose -->
+    <ellipse cx="100" cy="42" rx="46" ry="3.5" fill="#0E3B43" opacity="0.35"/>
+    <ellipse cx="100" cy="42" rx="3.5" ry="46" fill="#0E3B43" opacity="0.18"/>
+
+    <!-- vertical tail fin -->
+    <path d="M86 60 L100 18 L114 60 L112 90 L88 90 Z"
+          fill="#E07A3C" stroke="#0E3B43" stroke-width="3.5" stroke-linejoin="round"/>
+    <rect x="94" y="34" width="12" height="7" rx="1" fill="#F5EBD9" stroke="#0E3B43" stroke-width="1.5"/>
+
+    <!-- horizontal stabilizer -->
+    <path d="M52 78 L148 78 L138 92 L62 92 Z"
+          fill="#F5EBD9" stroke="#0E3B43" stroke-width="3" stroke-linejoin="round"/>
+
+    <!-- wings -->
+    <path d="M6 108 L194 108 L166 128 L34 128 Z"
+          fill="#F5EBD9" stroke="#0E3B43" stroke-width="3.5" stroke-linejoin="round"/>
+    <!-- wing-tip lights -->
+    <ellipse cx="14" cy="118" rx="7" ry="6" fill="#E07A3C" stroke="#0E3B43" stroke-width="2"/>
+    <ellipse cx="186" cy="118" rx="7" ry="6" fill="#E07A3C" stroke="#0E3B43" stroke-width="2"/>
+
+    <!-- chubby fuselage -->
+    <ellipse cx="100" cy="112" rx="42" ry="54" fill="#E07A3C" stroke="#0E3B43" stroke-width="4"/>
+    <!-- side highlight -->
+    <ellipse cx="82" cy="94" rx="11" ry="20" fill="#F5C8A0" opacity="0.75"/>
+
+    <!-- goggles / eyes -->
+    <ellipse cx="82" cy="108" rx="10" ry="12" fill="#F5EBD9" stroke="#0E3B43" stroke-width="2.5"/>
+    <ellipse cx="118" cy="108" rx="10" ry="12" fill="#F5EBD9" stroke="#0E3B43" stroke-width="2.5"/>
+    <circle cx="82" cy="110" r="5.2" fill="#0E3B43"/>
+    <circle cx="118" cy="110" r="5.2" fill="#0E3B43"/>
+    <circle cx="84" cy="108" r="1.8" fill="#F5EBD9"/>
+    <circle cx="120" cy="108" r="1.8" fill="#F5EBD9"/>
+    <!-- goggle strap -->
+    <path d="M72 108 Q100 102 128 108" fill="none" stroke="#0E3B43" stroke-width="2"/>
+
+    <!-- blush -->
+    <circle cx="70" cy="132" r="5" fill="#E8A4A4" opacity="0.85"/>
+    <circle cx="130" cy="132" r="5" fill="#E8A4A4" opacity="0.85"/>
+
+    <!-- smile -->
+    <path d="M86 138 Q100 150 114 138" fill="none" stroke="#0E3B43" stroke-width="3" stroke-linecap="round"/>
+
+    <!-- landing gear -->
+    <line x1="72" y1="158" x2="60" y2="170" stroke="#0E3B43" stroke-width="3" stroke-linecap="round"/>
+    <line x1="128" y1="158" x2="140" y2="170" stroke="#0E3B43" stroke-width="3" stroke-linecap="round"/>
+    <ellipse cx="60" cy="173" rx="12" ry="8" fill="#0E3B43" stroke="#0E3B43" stroke-width="2"/>
+    <ellipse cx="60" cy="171" rx="6" ry="4" fill="#F5EBD9"/>
+    <ellipse cx="140" cy="173" rx="12" ry="8" fill="#0E3B43" stroke="#0E3B43" stroke-width="2"/>
+    <ellipse cx="140" cy="171" rx="6" ry="4" fill="#F5EBD9"/>
+  </svg>`;
+
+  const CAR_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="190" height="180" viewBox="0 0 190 180">
+    <ellipse cx="95" cy="170" rx="72" ry="6" fill="rgba(14,59,67,0.3)"/>
+
+    <!-- cabin roof/pillars (back view) -->
+    <path d="M38 85 Q42 42 60 42 L130 42 Q148 42 152 85 Z"
+          fill="#E07A3C" stroke="#0E3B43" stroke-width="3.5" stroke-linejoin="round"/>
+    <!-- rear windshield -->
+    <path d="M56 50 L62 56 L128 56 L134 50 L140 86 L50 86 Z"
+          fill="#BFD9DE" stroke="#0E3B43" stroke-width="2.5" stroke-linejoin="round"/>
+    <!-- window highlight -->
+    <path d="M60 60 L80 60 L74 82 L54 82 Z" fill="rgba(255,255,255,0.3)"/>
+
+    <!-- face -->
+    <circle cx="78" cy="70" r="4" fill="#0E3B43"/>
+    <circle cx="112" cy="70" r="4" fill="#0E3B43"/>
+    <circle cx="79" cy="69" r="1.4" fill="#F5EBD9"/>
+    <circle cx="113" cy="69" r="1.4" fill="#F5EBD9"/>
+    <path d="M82 80 Q95 88 108 80" fill="none" stroke="#0E3B43" stroke-width="2.3" stroke-linecap="round"/>
+
+    <!-- lower body / bumper -->
+    <rect x="22" y="85" width="146" height="52" rx="12" fill="#E07A3C" stroke="#0E3B43" stroke-width="3.5"/>
+    <!-- tail-light strips -->
+    <rect x="28" y="96" width="18" height="14" rx="3" fill="#E8A4A4" stroke="#0E3B43" stroke-width="2"/>
+    <rect x="144" y="96" width="18" height="14" rx="3" fill="#E8A4A4" stroke="#0E3B43" stroke-width="2"/>
+    <!-- exhaust -->
+    <rect x="82" y="134" width="26" height="8" rx="3" fill="#0E3B43"/>
+    <!-- plate -->
+    <rect x="68" y="116" width="54" height="16" rx="3" fill="#F5EBD9" stroke="#0E3B43" stroke-width="2"/>
+
+    <!-- wheels -->
+    <ellipse cx="40" cy="156" rx="18" ry="13" fill="#0E3B43" stroke="#0E3B43" stroke-width="2"/>
+    <ellipse cx="40" cy="152" rx="10" ry="6" fill="#F5EBD9"/>
+    <ellipse cx="150" cy="156" rx="18" ry="13" fill="#0E3B43" stroke="#0E3B43" stroke-width="2"/>
+    <ellipse cx="150" cy="152" rx="10" ry="6" fill="#F5EBD9"/>
+
+    <!-- antenna -->
+    <line x1="56" y1="42" x2="50" y2="18" stroke="#0E3B43" stroke-width="2.5"/>
+    <circle cx="50" cy="16" r="3" fill="#E07A3C" stroke="#0E3B43" stroke-width="1.5"/>
+  </svg>`;
+
+  const BOAT_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="190" height="185" viewBox="0 0 190 185">
+    <!-- wake lines -->
+    <path d="M14 178 Q95 162 176 178" fill="none" stroke="#BFD9DE" stroke-width="4" stroke-linecap="round"/>
+    <path d="M36 175 Q95 166 154 175" fill="none" stroke="#BFD9DE" stroke-width="2.5" stroke-linecap="round" opacity="0.65"/>
+
+    <!-- hull (trapezoid, back view) -->
+    <path d="M14 112 L176 112 L156 170 L34 170 Z"
+          fill="#F5EBD9" stroke="#0E3B43" stroke-width="4" stroke-linejoin="round"/>
+    <!-- hull stripe -->
+    <path d="M22 126 L168 126 L162 140 L28 140 Z"
+          fill="#E07A3C" stroke="#0E3B43" stroke-width="2"/>
+
+    <!-- cabin -->
+    <rect x="52" y="50" width="86" height="72" rx="10"
+          fill="#E07A3C" stroke="#0E3B43" stroke-width="3.5"/>
+    <!-- rear window -->
+    <rect x="60" y="60" width="70" height="36" rx="5"
+          fill="#BFD9DE" stroke="#0E3B43" stroke-width="2.5"/>
+    <path d="M64 62 L94 62 L80 92 L60 92 Z" fill="rgba(255,255,255,0.3)"/>
+
+    <!-- face -->
+    <circle cx="78" cy="78" r="4" fill="#0E3B43"/>
+    <circle cx="112" cy="78" r="4" fill="#0E3B43"/>
+    <path d="M82 88 Q95 95 108 88" fill="none" stroke="#0E3B43" stroke-width="2.3" stroke-linecap="round"/>
+
+    <!-- mast -->
+    <line x1="95" y1="50" x2="95" y2="8" stroke="#0E3B43" stroke-width="3.5"/>
+    <!-- flag -->
+    <path d="M95 12 L132 22 L95 34 Z"
+          fill="#E8A4A4" stroke="#0E3B43" stroke-width="2.3" stroke-linejoin="round"/>
+    <!-- mast ball -->
+    <circle cx="95" cy="8" r="4" fill="#0E3B43"/>
+
+    <!-- life ring on stern -->
+    <circle cx="36" cy="152" r="12" fill="#E8A4A4" stroke="#0E3B43" stroke-width="2.5"/>
+    <circle cx="36" cy="152" r="5" fill="#F5EBD9" stroke="#0E3B43" stroke-width="1.5"/>
+    <!-- rope -->
+    <line x1="30" y1="140" x2="42" y2="164" stroke="#F5EBD9" stroke-width="1.5"/>
+  </svg>`;
+
+  const HOME_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="58" height="68" viewBox="0 0 58 68">
+    <ellipse cx="29" cy="64" rx="18" ry="3" fill="rgba(0,0,0,0.25)"/>
+    <path d="M8 32 L29 10 L50 32 L50 56 L8 56 Z" fill="#E8A4A4" stroke="#0E3B43" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M4 34 L29 10 L54 34" fill="none" stroke="#0E3B43" stroke-width="2.5" stroke-linejoin="round"/>
+    <rect x="24" y="38" width="10" height="18" fill="#0E3B43"/>
+    <circle cx="29" cy="48" r="1" fill="#F5EBD9"/>
+    <rect x="12" y="36" width="6" height="7" fill="#F5EBD9" stroke="#0E3B43" stroke-width="1.6"/>
+    <rect x="40" y="36" width="6" height="7" fill="#F5EBD9" stroke="#0E3B43" stroke-width="1.6"/>
+    <rect x="31" y="14" width="3" height="8" fill="#E07A3C"/>
+    <path d="M34 14 L42 18 L34 22 Z" fill="#E07A3C" stroke="#0E3B43" stroke-width="1"/>
+  </svg>`;
+
+  const PIN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="42" height="56" viewBox="0 0 42 56">
+    <ellipse cx="21" cy="52" rx="8" ry="2" fill="rgba(0,0,0,0.3)"/>
+    <path d="M21 2 C10 2 3 10 3 20 C3 31 21 50 21 50 C21 50 39 31 39 20 C39 10 32 2 21 2 Z"
+          fill="#E07A3C" stroke="#0E3B43" stroke-width="2.5"/>
+    <circle cx="21" cy="19" r="6" fill="#F5EBD9" stroke="#0E3B43" stroke-width="2"/>
+  </svg>`;
+
+  const SPRITES = {
+    plane: "./plane_sprites.png", // 3×3 sheet: rows = pitch (up/level/down), cols = bank (L/straight/R)
+    car:   svgUrl(CAR_SVG),
+    ship:  svgUrl(BOAT_SVG),
+  };
+
+  // Each cell is 1536/3 = 512 px. Grid lookup by (col, row).
+  const PLANE_CELL = 512;
+  function planeCell(pitchDeg, rollDeg) {
+    // row: 0 = pitch up, 1 = level, 2 = pitch down
+    let row = 1;
+    if (pitchDeg >  4) row = 0;
+    else if (pitchDeg < -4) row = 2;
+    // col: 0 = bank left, 1 = straight, 2 = bank right
+    let col = 1;
+    if (rollDeg < -6) col = 0;
+    else if (rollDeg >  6) col = 2;
+    return new Cesium.BoundingRectangle(
+      col * PLANE_CELL, row * PLANE_CELL, PLANE_CELL, PLANE_CELL
+    );
+  }
+
+  // ------------------------------------------------------------
+  //  Launch
+  // ------------------------------------------------------------
+  async function launch(config) {
+    // Must be set BEFORE constructing the Viewer so default
+    // imagery and terrain use the right account.
+    if (config.ionToken) {
+      Cesium.Ion.defaultAccessToken = config.ionToken;
+    }
+
+    // -- Cesium viewer -----------------------------------------
+    const viewer = new Cesium.Viewer("cesiumContainer", {
+      animation: false,
+      timeline: false,
+      baseLayerPicker: false,
+      geocoder: false,
+      homeButton: false,
+      sceneModePicker: false,
+      navigationHelpButton: false,
+      fullscreenButton: false,
+      infoBox: false,
+      selectionIndicator: false,
+      shouldAnimate: true,
+      skyAtmosphere: new Cesium.SkyAtmosphere(),
+    });
+
+    viewer.scene.globe.enableLighting = true;
+    viewer.scene.fog.enabled = true;
+    viewer.scene.fog.density = 0.0003;
+    viewer.scene.screenSpaceCameraController.enableInputs = false;
+
+    // -- World terrain (nicer flight) --------------------------
+    try {
+      viewer.terrainProvider = await Cesium.createWorldTerrainAsync({
+        requestWaterMask: true,
+      });
+    } catch (e) {
+      console.warn("world terrain unavailable, using ellipsoid", e);
+    }
+
+    // -- Imagery priority:
+    //    1) Google Photorealistic 3D Tiles (needs a Maps key AND a non-EEA account)
+    //    2) Cesium Ion satellite + OSM Buildings (needs an Ion token)
+    //    3) Plain OpenStreetMap fallback
+    let useGoogle = false;
+    if (config.apiKey) {
+      try {
+        const g = await Cesium.Cesium3DTileset.fromUrl(
+          `https://tile.googleapis.com/v1/3dtiles/root.json?key=${encodeURIComponent(config.apiKey)}`,
+          { showCreditsOnScreen: false }
+        );
+        viewer.scene.primitives.add(g);
+        viewer.imageryLayers.removeAll();
+        useGoogle = true;
+      } catch (e) {
+        console.warn("Google photorealistic tiles unavailable, falling back:", e?.message || e);
+      }
+    }
+
+    if (!useGoogle && config.ionToken) {
+      try {
+        viewer.imageryLayers.removeAll();
+        // Bing Maps Aerial with Labels (Ion asset 3)
+        const aerial = await Cesium.IonImageryProvider.fromAssetId(3);
+        viewer.imageryLayers.addImageryProvider(aerial);
+      } catch (e) {
+        console.warn("Ion satellite imagery failed:", e?.message || e);
+        installBaseImagery(viewer);
+      }
+      // 3D building outlines worldwide (Cesium OSM Buildings)
+      try {
+        const buildings = await Cesium.createOsmBuildingsAsync();
+        viewer.scene.primitives.add(buildings);
+      } catch (e) {
+        console.warn("OSM buildings failed:", e?.message || e);
+      }
+    } else if (!useGoogle) {
+      installBaseImagery(viewer);
+    }
+
+    // -- Home & waypoints --------------------------------------
+    const home = {
+      lon: config.homeLon,
+      lat: config.homeLat,
+      name: "Mum & Dad",
+      isHome: true,
+    };
+    const waypoints = [home]; // first item is always the current target; home is pinned to the end
+
+    // -- Craft state -------------------------------------------
+    const craft = {
+      lon: home.lon + 0.015,
+      lat: home.lat - 0.012,
+      alt: 400,
+      heading: 300, // 0 = north
+      pitch: 2,
+      roll: 0,
+      speed: 55, // m/s
+      mode: "plane", // plane | car | ship
+    };
+
+    // Position/orientation entity (plain billboard sprite)
+    const craftEntity = viewer.entities.add({
+      position: new Cesium.CallbackProperty(
+        () => Cesium.Cartesian3.fromDegrees(craft.lon, craft.lat, craft.alt),
+        false
+      ),
+      billboard: {
+        image: SPRITES.plane,
+        scale: 0.42,
+        imageSubRegion: new Cesium.CallbackProperty(
+          () => craft.mode === "plane"
+            ? planeCell(craft.pitch, craft.roll)
+            : undefined,
+          false
+        ),
+        verticalOrigin: Cesium.VerticalOrigin.CENTER,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      },
+    });
+
+    // Shadow blob under the craft (so it feels planted)
+    const shadowEntity = viewer.entities.add({
+      position: new Cesium.CallbackProperty(() => {
+        const g = viewer.scene.globe.getHeight(
+          Cesium.Cartographic.fromDegrees(craft.lon, craft.lat)
+        ) ?? 0;
+        return Cesium.Cartesian3.fromDegrees(craft.lon, craft.lat, g + 0.3);
+      }, false),
+      ellipse: {
+        semiMajorAxis: new Cesium.CallbackProperty(() => {
+          const g = viewer.scene.globe.getHeight(
+            Cesium.Cartographic.fromDegrees(craft.lon, craft.lat)
+          ) ?? 0;
+          const ag = Math.max(0, craft.alt - g);
+          return clamp(4 + ag * 0.04, 4, 30);
+        }, false),
+        semiMinorAxis: new Cesium.CallbackProperty(() => {
+          const g = viewer.scene.globe.getHeight(
+            Cesium.Cartographic.fromDegrees(craft.lon, craft.lat)
+          ) ?? 0;
+          const ag = Math.max(0, craft.alt - g);
+          return clamp(4 + ag * 0.04, 4, 30);
+        }, false),
+        material: Cesium.Color.BLACK.withAlpha(0.25),
+      },
+    });
+
+    // -- Home billboard & waypoint pins ------------------------
+    let homeEntity = null;
+    const wpEntities = [];      // pins for non-home waypoints
+    let routeLine = null;       // dashed rust line
+    let routeGlow = null;       // soft orange halo under it
+
+    function rebuildRoute() {
+      // Home pin (built once)
+      if (!homeEntity) {
+        homeEntity = viewer.entities.add({
+          position: Cesium.Cartesian3.fromDegrees(home.lon, home.lat, 0),
+          billboard: {
+            image: svgUrl(HOME_SVG),
+            scale: 0.95,
+            verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+            heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+            disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          },
+          label: {
+            text: home.name,
+            font: 'italic 500 15px "Fraunces", serif',
+            fillColor: Cesium.Color.fromCssColorString("#F5EBD9"),
+            outlineColor: Cesium.Color.fromCssColorString("#0E3B43"),
+            outlineWidth: 3,
+            style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+            pixelOffset: new Cesium.Cartesian2(0, -72),
+            heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+            disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          },
+        });
+      }
+
+      // Tear down previous pins/lines
+      wpEntities.forEach((e) => viewer.entities.remove(e));
+      wpEntities.length = 0;
+      if (routeLine) { viewer.entities.remove(routeLine); routeLine = null; }
+      if (routeGlow) { viewer.entities.remove(routeGlow); routeGlow = null; }
+
+      waypoints.forEach((wp, idx) => {
+        if (wp.isHome) return; // home already shown
+        wpEntities.push(
+          viewer.entities.add({
+            position: Cesium.Cartesian3.fromDegrees(wp.lon, wp.lat, 0),
+            billboard: {
+              image: svgUrl(PIN_SVG),
+              scale: 0.85,
+              verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+              heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+              disableDepthTestDistance: Number.POSITIVE_INFINITY,
+            },
+            label: {
+              text: wp.name,
+              font: '12px "DM Mono", monospace',
+              fillColor: Cesium.Color.fromCssColorString("#F5EBD9"),
+              outlineColor: Cesium.Color.fromCssColorString("#0E3B43"),
+              outlineWidth: 3,
+              style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+              pixelOffset: new Cesium.Cartesian2(0, -54),
+              heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+              disableDepthTestDistance: Number.POSITIVE_INFINITY,
+            },
+          })
+        );
+      });
+
+      // Dashed "follow-me" ribbon: craft → target → ... → home
+      const positionsProp = new Cesium.CallbackProperty(() => {
+        const pts = [
+          Cesium.Cartesian3.fromDegrees(craft.lon, craft.lat, craft.alt * 0.25 + 40),
+        ];
+        waypoints.forEach((w) =>
+          pts.push(Cesium.Cartesian3.fromDegrees(w.lon, w.lat, 40))
+        );
+        return pts;
+      }, false);
+
+      routeGlow = viewer.entities.add({
+        polyline: {
+          positions: positionsProp,
+          width: 18,
+          material: new Cesium.PolylineGlowMaterialProperty({
+            glowPower: 0.35,
+            taperPower: 0.55,
+            color: Cesium.Color.fromCssColorString("#E07A3C").withAlpha(0.35),
+          }),
+        },
+      });
+
+      routeLine = viewer.entities.add({
+        polyline: {
+          positions: positionsProp,
+          width: 5,
+          material: new Cesium.PolylineDashMaterialProperty({
+            color: Cesium.Color.fromCssColorString("#E07A3C"),
+            gapColor: Cesium.Color.TRANSPARENT,
+            dashLength: 22,
+          }),
+        },
+      });
+    }
+
+    // Expanding ring that fades out — "you reached a waypoint" feedback
+    function poofAt(lon, lat) {
+      const birth = performance.now();
+      const DUR = 900;
+      const ring = viewer.entities.add({
+        position: Cesium.Cartesian3.fromDegrees(lon, lat, 0),
+        ellipse: {
+          semiMajorAxis: new Cesium.CallbackProperty(() => {
+            const t = clamp((performance.now() - birth) / DUR, 0, 1);
+            return 20 + t * 180;
+          }, false),
+          semiMinorAxis: new Cesium.CallbackProperty(() => {
+            const t = clamp((performance.now() - birth) / DUR, 0, 1);
+            return 20 + t * 180;
+          }, false),
+          material: new Cesium.ColorMaterialProperty(
+            new Cesium.CallbackProperty(() => {
+              const t = clamp((performance.now() - birth) / DUR, 0, 1);
+              return Cesium.Color.fromCssColorString("#E07A3C").withAlpha(0.55 * (1 - t));
+            }, false)
+          ),
+          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+          outline: true,
+          outlineColor: new Cesium.CallbackProperty(() => {
+            const t = clamp((performance.now() - birth) / DUR, 0, 1);
+            return Cesium.Color.fromCssColorString("#0E3B43").withAlpha(0.6 * (1 - t));
+          }, false),
+        },
+      });
+      setTimeout(() => viewer.entities.remove(ring), DUR + 150);
+    }
+
+    rebuildRoute();
+
+    // -- Click-to-drop waypoint --------------------------------
+    let arming = false;
+    const addBtn = $("addWp");
+    addBtn.addEventListener("click", () => {
+      arming = !arming;
+      addBtn.classList.toggle("arming", arming);
+      addBtn.textContent = arming ? "Click the map…" : "+ Drop a waypoint";
+    });
+    const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
+    handler.setInputAction((click) => {
+      if (!arming) return;
+      const ray = viewer.camera.getPickRay(click.position);
+      const pos = viewer.scene.globe.pick(ray, viewer.scene);
+      if (!pos) return;
+      const carto = Cesium.Cartographic.fromCartesian(pos);
+      // Insert new waypoint BEFORE home so the route is: current targets → home
+      waypoints.splice(waypoints.length - 1, 0, {
+        lat: toDeg(carto.latitude),
+        lon: toDeg(carto.longitude),
+        name: `Point ${wpEntities.length + 1}`,
+      });
+      arming = false;
+      addBtn.classList.remove("arming");
+      addBtn.textContent = "+ Drop a waypoint";
+      rebuildRoute();
+      refreshHud();
+      toast("Waypoint dropped.", "the plane picks up the course");
+    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+
+    // -- Keyboard inputs ---------------------------------------
+    const keys = {};
+    let lastInputAt = performance.now();
+    const INPUT_KEYS = new Set([
+      "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " ",
+    ]);
+    window.addEventListener("keydown", (e) => {
+      if (!setup.classList.contains("hidden")) return;
+      if (!INPUT_KEYS.has(e.key)) return;
+      keys[e.key] = true;
+      lastInputAt = performance.now();
+      e.preventDefault();
+    });
+    window.addEventListener("keyup", (e) => {
+      if (INPUT_KEYS.has(e.key)) keys[e.key] = false;
+    });
+
+    // Also release input when tab blurs
+    window.addEventListener("blur", () => Object.keys(keys).forEach((k) => (keys[k] = false)));
+
+    // -- HUD elements ------------------------------------------
+    const altEl = $("alt"), spdEl = $("spd"), hdgEl = $("hdg");
+    const nxtEl = $("nxt"), nxtDistEl = $("nxtDist");
+    const thrEl = $("thr"), thrLabel = $("thrLabel");
+    const modeEl = $("mode"), modeLabel = $("modeLabel");
+    const compassInner = $("compassInner");
+    const wpListEl = $("wpList"), wpCountEl = $("wpCount");
+    const parentsEl = $("parents");
+    const parentsSpeech = $("parentsSpeech");
+    const toastEl = $("toast");
+
+    let toastTimer = 0;
+    function toast(main, sub) {
+      toastEl.innerHTML = `${main}${sub ? `<small>${sub}</small>` : ""}`;
+      toastEl.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2200);
+    }
+    toast("Clear skies.", "arrows to steer · let go for autopilot");
+
+    function refreshHud() {
+      altEl.textContent = Math.max(0, Math.round(craft.alt));
+      spdEl.textContent = Math.round(craft.speed * 3.6);
+      hdgEl.textContent = Math.round(craft.heading) + "°";
+      compassInner.style.transform = `rotate(${craft.heading}deg)`;
+
+      const target = waypoints[0];
+      if (target) {
+        nxtEl.textContent = target.name.split(" ")[0];
+        const d = haversine(craft.lat, craft.lon, target.lat, target.lon);
+        nxtDistEl.textContent = d > 1000
+          ? (d / 1000).toFixed(1) + " KM"
+          : Math.round(d) + " M";
+      } else {
+        nxtEl.textContent = "—";
+        nxtDistEl.textContent = "FREE FLIGHT";
+      }
+
+      const throttlePct = clamp((craft.speed - 20) / 70, 0, 1);
+      thrEl.style.width = (throttlePct * 100) + "%";
+      thrLabel.textContent = craft.speed > 78 ? "BOOST" : craft.speed < 30 ? "IDLE" : "CRUISE";
+
+      wpCountEl.textContent = waypoints.length + (waypoints.length === 1 ? " pt" : " pts");
+      wpListEl.innerHTML = waypoints
+        .map((w, i) => {
+          const d = haversine(craft.lat, craft.lon, w.lat, w.lon);
+          const dist = d > 1000
+            ? (d / 1000).toFixed(1) + " km"
+            : Math.round(d) + " m";
+          return `<li class="${w.isHome ? "home" : ""} ${i === 0 ? "active" : ""}">
+            <span class="pin"></span>
+            <span class="name">${w.name}</span>
+            <span class="dist">${dist}</span>
+          </li>`;
+        })
+        .join("");
+    }
+
+    // -- Mode detection ----------------------------------------
+    //    plane → car/ship transition is hysteresis-based so it
+    //    doesn't flicker along the boundary. When real terrain
+    //    isn't available (ellipsoid provider), we can't reliably
+    //    tell water from land, so we default low-alt to CAR and
+    //    only morph to SHIP when the user drags a waypoint onto
+    //    marked water (future work) or the terrain provides a
+    //    sub-zero elevation (true ocean floor).
+    const hasRealTerrain =
+      !(viewer.terrainProvider instanceof Cesium.EllipsoidTerrainProvider);
+
+    function detectMode() {
+      const carto = Cesium.Cartographic.fromDegrees(craft.lon, craft.lat);
+      const groundH = viewer.scene.globe.getHeight(carto) ?? 0;
+      const aboveGround = craft.alt - groundH;
+      // With real terrain: groundH near sea level means water.
+      // Without terrain: groundH is 0 everywhere, so we treat
+      // everything as land (car).
+      const nearWater = hasRealTerrain && Math.abs(groundH) < 1.2;
+
+      const was = craft.mode;
+      let next = was;
+      if (was === "plane") {
+        if (aboveGround < 4) next = nearWater ? "ship" : "car";
+      } else {
+        if (aboveGround > 14) next = "plane";
+        else if (hasRealTerrain && was === "car" && nearWater) next = "ship";
+        else if (hasRealTerrain && was === "ship" && !nearWater) next = "car";
+      }
+      return { mode: next, groundH, aboveGround };
+    }
+
+    function announceMode(from, to) {
+      if (from === to) return;
+      if (to === "car")   toast("You're a car now.", "mind the lanes");
+      else if (to === "ship") toast("Set sail.", "the sea is politely flat");
+      else if (to === "plane") toast("Back in the sky.", "wave to anyone you pass");
+    }
+
+    // -- Parents waving overlay --------------------------------
+    //    They pop up on screen at home's projected location when
+    //    the craft is within ~380m and below ~800m up.
+    const GREET_DIST_M = 500;
+    const GREET_ALT_M = 1200;
+    let lastGreetAt = 0;
+    const GREETINGS = [
+      "Hej skat! Vi vinker!",
+      "Der er du jo!",
+      "Lille flyver!",
+      "Kom ned til kaffe!",
+      "Så dig komme!",
+    ];
+
+    function updateParentsOverlay() {
+      const d = haversine(craft.lat, craft.lon, home.lat, home.lon);
+      const show = d < GREET_DIST_M && craft.alt < GREET_ALT_M;
+      if (!show) {
+        parentsEl.classList.remove("show");
+        return;
+      }
+
+      // Project home position to screen
+      const groundH = viewer.scene.globe.getHeight(
+        Cesium.Cartographic.fromDegrees(home.lon, home.lat)
+      ) ?? 0;
+      const world = Cesium.Cartesian3.fromDegrees(home.lon, home.lat, groundH + 2);
+      const screen = Cesium.SceneTransforms.worldToWindowCoordinates(viewer.scene, world);
+      if (!screen) { parentsEl.classList.remove("show"); return; }
+
+      // Hide if behind camera
+      const camToPos = Cesium.Cartesian3.subtract(world, viewer.camera.position, new Cesium.Cartesian3());
+      const forward = viewer.camera.directionWC;
+      const dot = Cesium.Cartesian3.dot(Cesium.Cartesian3.normalize(camToPos, new Cesium.Cartesian3()), forward);
+      if (dot < 0) { parentsEl.classList.remove("show"); return; }
+
+      // Clamp to screen so parents stay visible even when projected
+      // offscreen (e.g. plane directly above the house with a shallow cam).
+      // Also stay above the gauge panel so they never overlap HUD.
+      const w = viewer.scene.canvas.clientWidth;
+      const h = viewer.scene.canvas.clientHeight;
+      const margin = 80;
+      // Figure out where the plane is on screen so parents avoid it
+      const planeWorld = Cesium.Cartesian3.fromDegrees(craft.lon, craft.lat, craft.alt);
+      const planeS = Cesium.SceneTransforms.worldToWindowCoordinates(viewer.scene, planeWorld);
+      const yMax = h - 170; // sit above the gauge panel
+      const yMin = 120;
+      let x = clamp(screen.x, margin, w - margin);
+      let y = clamp(screen.y, yMin, yMax);
+      // Keep parents clear of the plane sprite, always below it
+      if (planeS) {
+        const spriteBottom = planeS.y + 120; // half the 1.1×200 sprite height
+        if (y < spriteBottom + 10 && Math.abs(x - planeS.x) < 150) {
+          y = Math.min(yMax, spriteBottom + 10);
+          // If it would go off-bottom, slide parents sideways instead
+          if (y >= yMax) {
+            y = clamp(planeS.y - 10, yMin, yMax);
+            x = planeS.x > w / 2 ? planeS.x - 170 : planeS.x + 170;
+          }
+        }
+      }
+      parentsEl.style.left = x + "px";
+      parentsEl.style.top = y + "px";
+      const scale = clamp(1.25 - d / 700, 0.55, 1.05);
+      parentsEl.style.setProperty("--scale", scale);
+      parentsEl.style.transform = `translate(-50%, -100%) scale(${scale})`;
+      if (!parentsEl.classList.contains("show")) {
+        parentsEl.classList.add("show");
+        const now = performance.now();
+        if (now - lastGreetAt > 5000) {
+          parentsSpeech.textContent = GREETINGS[Math.floor(Math.random() * GREETINGS.length)];
+          lastGreetAt = now;
+        }
+      }
+    }
+
+    // -- Main loop ---------------------------------------------
+    let lastT = performance.now();
+    viewer.scene.preRender.addEventListener(() => {
+      const now = performance.now();
+      const dt = clamp((now - lastT) / 1000, 0, 0.1);
+      lastT = now;
+
+      const hasInput =
+        keys["ArrowLeft"] || keys["ArrowRight"] ||
+        keys["ArrowUp"]   || keys["ArrowDown"]  ||
+        keys[" "];
+      const autopilot = !hasInput && (now - lastInputAt) > 2200;
+
+      modeEl.classList.toggle("auto", autopilot);
+      modeLabel.textContent = autopilot ? "Autopilot" : "Pilot";
+
+      // --- Controls or autopilot ------------------------------
+      if (autopilot) {
+        const target = waypoints[0];
+        if (target) {
+          const desired = bearingDeg(craft.lat, craft.lon, target.lat, target.lon);
+          const turn = clamp(shortestAngle(desired, craft.heading), -32, 32);
+          craft.heading = (craft.heading + turn * dt + 360) % 360;
+          craft.roll = lerp(craft.roll, clamp(turn, -22, 22), 2.6 * dt);
+        } else {
+          craft.roll = lerp(craft.roll, 0, 2 * dt);
+        }
+        // Easy altitude keeping
+        if (craft.mode === "plane") {
+          const alt_target = 430;
+          const altErr = alt_target - craft.alt;
+          craft.pitch = lerp(craft.pitch, clamp(altErr * 0.02, -8, 10), 1.6 * dt);
+        } else {
+          craft.pitch = lerp(craft.pitch, 0, 2 * dt);
+        }
+        craft.speed = lerp(craft.speed, cruiseFor(craft.mode), 0.7 * dt);
+      } else {
+        let turnRate = 0, pitchRate = 0;
+        const sharpness = craft.mode === "car" ? 1.5 : craft.mode === "ship" ? 0.7 : 1.0;
+        if (keys["ArrowLeft"])  { turnRate = -55 * sharpness; craft.roll = lerp(craft.roll, -32, 4 * dt); }
+        else if (keys["ArrowRight"]) { turnRate = 55 * sharpness; craft.roll = lerp(craft.roll,  32, 4 * dt); }
+        else { craft.roll = lerp(craft.roll, 0, 2.6 * dt); }
+
+        if (craft.mode === "plane") {
+          if (keys["ArrowUp"])   pitchRate =  14;
+          if (keys["ArrowDown"]) pitchRate = -14;
+        } else {
+          // Pulling up kicks us airborne; pushing down = brake
+          if (keys["ArrowUp"])   pitchRate =  22;
+          if (keys["ArrowDown"]) pitchRate = -2;
+        }
+        craft.pitch   = lerp(craft.pitch, pitchRate, 2.4 * dt);
+        craft.heading = (craft.heading + turnRate * dt + 360) % 360;
+
+        if (keys[" "]) craft.speed = Math.min(topSpeedFor(craft.mode), craft.speed + 35 * dt);
+        else           craft.speed = lerp(craft.speed, cruiseFor(craft.mode), 0.6 * dt);
+      }
+
+      // --- Integrate ------------------------------------------
+      const distM = craft.speed * dt;
+      const moved = moveByBearing(craft.lat, craft.lon, craft.heading, distM);
+      craft.lat = moved.lat; craft.lon = moved.lon;
+      craft.alt += Math.sin(Cesium.Math.toRadians(craft.pitch)) * distM;
+
+      // --- Terrain-aware clamp (no crashing) ------------------
+      const { mode: newMode, groundH, aboveGround } = detectMode();
+
+      // Keep plane strictly above the ground at all modes
+      let minAlt;
+      if (newMode === "car") minAlt = groundH + 1.6;
+      else if (newMode === "ship") minAlt = groundH + 0.6;
+      else minAlt = groundH + 2.0;
+      if (craft.alt < minAlt) {
+        craft.alt = lerp(craft.alt, minAlt, clamp(6 * dt, 0, 1));
+        // Clip any further diving
+        if (craft.pitch < 0) craft.pitch = lerp(craft.pitch, 0, 6 * dt);
+      }
+
+      // Mode transition announce
+      if (newMode !== craft.mode) {
+        announceMode(craft.mode, newMode);
+        craft.mode = newMode;
+        craftEntity.billboard.image = SPRITES[newMode];
+        // Plane is a slice from a 512 px sprite sheet; car/boat are
+        // full SVGs, so each needs a different scale.
+        craftEntity.billboard.scale =
+          newMode === "ship" ? 1.1 :
+          newMode === "car"  ? 1.0 :
+                               0.42;
+      }
+
+      // Ship bob + car micro-bounce (just for feel)
+      if (craft.mode === "ship") {
+        craft.roll = Math.sin(now / 480) * 5;
+        craft.alt += Math.sin(now / 900) * 0.08;
+      } else if (craft.mode === "car") {
+        craft.alt += Math.sin(now / 90) * 0.015;
+      }
+
+      // --- Reach waypoint -------------------------------------
+      const target = waypoints[0];
+      if (target) {
+        const d = haversine(craft.lat, craft.lon, target.lat, target.lon);
+        if (d < 90) {
+          poofAt(target.lon, target.lat);
+          if (target.isHome) {
+            // Greeting delivered — hide the house pin and let the
+            // plane drift on into free flight.
+            waypoints.shift();
+            if (homeEntity) {
+              viewer.entities.remove(homeEntity);
+              homeEntity = null;
+            }
+            rebuildRoute();
+            toast("Hug delivered.", "free flight");
+          } else {
+            waypoints.shift();
+            rebuildRoute();
+            toast("Waypoint reached.", "on to the next");
+          }
+        }
+      }
+
+      // --- Camera chase: sit just behind the tail, nearly level,
+      //    so the toy aeroplane dominates the frame. Drift up and
+      //    back a little when approaching home so the garden is
+      //    visible under the plane.
+      const distToHome = haversine(craft.lat, craft.lon, home.lat, home.lon);
+      const cineT = clamp((700 - distToHome) / 500, 0, 1);
+      const backDist = lerp(80, 150, cineT);
+      const camLift  = lerp(26, 65, cineT);
+      const pitchDeg = lerp(-13, -22, cineT);
+      const back = moveByBearing(craft.lat, craft.lon, (craft.heading + 180) % 360, backDist);
+      const camHeight = Math.max(30, craft.alt + camLift);
+      viewer.camera.setView({
+        destination: Cesium.Cartesian3.fromDegrees(back.lon, back.lat, camHeight),
+        orientation: {
+          heading: Cesium.Math.toRadians(craft.heading),
+          pitch:   Cesium.Math.toRadians(pitchDeg),
+          roll:    0,
+        },
+      });
+
+      // --- HUD + overlays -------------------------------------
+      updateParentsOverlay();
+      refreshHud();
+    });
+
+    // Expose for debugging
+    window.flyover = { viewer, craft, waypoints, rebuildRoute };
+  }
+
+  function installBaseImagery(viewer) {
+    viewer.imageryLayers.removeAll();
+    // OpenStreetMap: no API key required, globally available
+    viewer.imageryLayers.addImageryProvider(
+      new Cesium.OpenStreetMapImageryProvider({
+        url: "https://tile.openstreetmap.org/",
+      })
+    );
+  }
+
+  function cruiseFor(mode) {
+    if (mode === "car") return 18;   // ~65 km/h
+    if (mode === "ship") return 7;   // ~25 km/h
+    return 55;                        // ~200 km/h
+  }
+  function topSpeedFor(mode) {
+    if (mode === "car") return 32;
+    if (mode === "ship") return 13;
+    return 95;
+  }
+})();

@@ -1,0 +1,36 @@
+# Deployed by .github/workflows/deploy.yml to the Hetzner swarm.
+# Traefik on this swarm: entrypoint websecure (:443), cert resolver "cloudflare"
+# (DNS-01), external overlay network traefik-public.
+
+version: "3.9"
+
+services:
+  web:
+    image: ${FLYOVER_IMAGE:-ghcr.io/jakobholstdk/flyover:latest}
+    environment:
+      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
+    networks:
+      - traefik-public
+    deploy:
+      replicas: 1
+      update_config:
+        parallelism: 1
+        order: start-first
+        failure_action: rollback
+      restart_policy:
+        condition: any
+        delay: 5s
+      labels:
+        - "traefik.enable=true"
+        - "traefik.docker.network=traefik-public"
+        - "traefik.http.routers.flyover.rule=Host(`flyover.traeck.it`)"
+        - "traefik.http.routers.flyover.priority=100000"
+        - "traefik.http.routers.flyover.entrypoints=websecure"
+        - "traefik.http.routers.flyover.tls=true"
+        - "traefik.http.routers.flyover.tls.certresolver=cloudflare"
+        - "traefik.http.services.flyover.loadbalancer.server.port=80"
+        - "traefik.http.services.flyover.loadbalancer.passhostheader=true"
+
+networks:
+  traefik-public:
+    external: true

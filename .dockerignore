@@ -1,0 +1,7 @@
+.git
+.github
+.gitignore
+stack.yml
+Untitled.xcf
+*.xcf
+/tmp

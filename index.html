@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Flyover — a toy plane over home</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+  <link href="https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+
+  <style>
+    :root {
+      --cream: #F5EBD9;
+      --paper: #FBF5E8;
+      --ink: #0E3B43;
+      --ink-soft: #1d535d;
+      --rust: #E07A3C;
+      --rust-soft: #f09262;
+      --rose: #E8A4A4;
+      --sky: #BFD9DE;
+      --mint: #AEC9B8;
+      --shadow-ink: rgba(14, 59, 67, 0.95);
+      --shadow-soft: rgba(14, 59, 67, 0.15);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; overflow: hidden;
+      font-family: "DM Mono", ui-monospace, monospace;
+      background: var(--ink); color: var(--ink);
+      -webkit-font-smoothing: antialiased;
+    }
+    #cesiumContainer { position: absolute; inset: 0; }
+
+    /* Strip Cesium chrome */
+    .cesium-viewer-toolbar,
+    .cesium-viewer-animationContainer,
+    .cesium-viewer-timelineContainer,
+    .cesium-viewer-bottom,
+    .cesium-viewer-fullscreenContainer,
+    .cesium-viewer-geocoderContainer,
+    .cesium-widget-credits { display: none !important; }
+    .cesium-infoBox, .cesium-selection-wrapper { display: none !important; }
+
+    /* Vignette + sky tint over the globe */
+    .vignette {
+      position: fixed; inset: 0; pointer-events: none; z-index: 2;
+      background:
+        radial-gradient(ellipse at center, transparent 55%, rgba(14, 59, 67, 0.35) 100%),
+        linear-gradient(to bottom, rgba(191, 217, 222, 0.08) 0%, transparent 25%);
+    }
+    .grain {
+      position: fixed; inset: 0; pointer-events: none; z-index: 3;
+      opacity: 0.11; mix-blend-mode: multiply;
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' stitchTiles='stitch'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+    }
+
+    .hud {
+      position: absolute; inset: 0; z-index: 10;
+      pointer-events: none;
+    }
+    .hud > * { pointer-events: auto; }
+
+    /* ---------- Top bar ---------- */
+    .top-bar {
+      position: absolute; top: 22px; left: 26px; right: 26px;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      gap: 24px;
+    }
+    .logo {
+      font-family: "Fraunces", serif;
+      font-weight: 500; font-style: italic;
+      font-size: 19px; line-height: 1;
+      color: var(--cream);
+      letter-spacing: -0.02em;
+      background: rgba(14, 59, 67, 0.55);
+      padding: 7px 12px 8px;
+      border-radius: 10px;
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+    }
+    .logo em { color: var(--rust); font-style: normal; }
+    .logo .sub { display: none; }
+
+    .mode {
+      background: rgba(251, 245, 232, 0.9);
+      border: 1px solid rgba(14, 59, 67, 0.4);
+      border-radius: 999px;
+      padding: 5px 11px 5px 9px;
+      font-size: 9px; font-weight: 500;
+      text-transform: uppercase; letter-spacing: 0.2em;
+      display: flex; align-items: center; gap: 7px;
+      transition: background 0.3s;
+    }
+    .mode .dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--rust);
+      animation: blink 1.4s ease-in-out infinite;
+    }
+    .mode.auto { background: rgba(174, 201, 184, 0.9); }
+    .mode.auto .dot { background: var(--ink); animation: none; }
+
+    /* -- signed-in user chip -- */
+    .user {
+      display: flex; align-items: center; gap: 7px;
+      background: rgba(251, 245, 232, 0.9);
+      border: 1px solid rgba(14, 59, 67, 0.3);
+      border-radius: 999px;
+      padding: 3px 8px 3px 3px;
+      font-size: 10px; letter-spacing: 0.04em;
+      color: var(--ink);
+    }
+    .user img {
+      width: 20px; height: 20px; border-radius: 50%;
+      object-fit: cover;
+    }
+    .user button {
+      width: 16px; height: 16px; padding: 0; margin-left: 2px;
+      background: transparent; border: none;
+      color: var(--ink-soft); cursor: pointer;
+      font-size: 14px; line-height: 1;
+      opacity: 0.55;
+    }
+    .user button:hover { opacity: 1; }
+
+    .sign-in {
+      font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.18em;
+      background: rgba(251, 245, 232, 0.9);
+      border: 1px solid rgba(14, 59, 67, 0.3);
+      border-radius: 999px;
+      padding: 5px 12px;
+      color: var(--ink);
+      cursor: pointer;
+      opacity: 0.85;
+    }
+    .sign-in:hover { opacity: 1; }
+    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+    /* ---------- Waypoints card (top-left) ---------- */
+    .waypoints {
+      position: absolute; top: 60px; left: 22px;
+      background: rgba(251, 245, 232, 0.86);
+      border: 1px solid rgba(14, 59, 67, 0.25);
+      border-radius: 10px;
+      padding: 10px 12px 10px;
+      min-width: 192px; max-width: 220px;
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+    }
+    .waypoints h3 {
+      margin: 0 0 8px; display: flex; justify-content: space-between; align-items: baseline;
+      font-family: "DM Mono", monospace; font-weight: 500;
+      font-size: 9px; letter-spacing: 0.22em; text-transform: uppercase;
+      opacity: 0.6;
+    }
+    .waypoints h3 .count {
+      font-size: 9px; letter-spacing: 0.08em; opacity: 0.6;
+    }
+    .waypoints ul { list-style: none; padding: 0; margin: 0; }
+    .waypoints li {
+      display: flex; align-items: center; gap: 9px;
+      padding: 5px 0; font-size: 11px;
+    }
+    .waypoints li + li { border-top: 1px dashed rgba(14, 59, 67, 0.12); }
+    .waypoints li .pin {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--rust);
+      flex: none;
+    }
+    .waypoints li.home .pin { background: var(--rose); border-radius: 2px; }
+    .waypoints li.active .pin {
+      box-shadow: 0 0 0 3px rgba(224, 122, 60, 0.3);
+      animation: throb 1.5s ease-in-out infinite;
+    }
+    .waypoints li .name { flex: 1; }
+    .waypoints li .dist {
+      font-size: 9px; letter-spacing: 0.02em; opacity: 0.55;
+      font-variant-numeric: tabular-nums;
+    }
+    .waypoints .add {
+      margin-top: 8px; width: 100%;
+      background: transparent; border: 1px dashed rgba(14, 59, 67, 0.35); color: var(--ink);
+      padding: 5px; border-radius: 7px;
+      font-family: "DM Mono", monospace; font-size: 9px;
+      text-transform: uppercase; letter-spacing: 0.12em;
+      cursor: pointer;
+      transition: background 0.2s, border-color 0.2s;
+      opacity: 0.75;
+    }
+    .waypoints .add:hover { background: rgba(14, 59, 67, 0.05); opacity: 1; }
+    .waypoints .add.arming {
+      background: var(--rust); color: var(--paper); opacity: 1;
+      border-style: solid; border-color: var(--rust);
+      animation: throb 1.4s ease-in-out infinite;
+    }
+    @keyframes throb {
+      0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); }
+    }
+
+    /* ---------- Compass (top-right) ---------- */
+    .compass {
+      position: absolute; top: 60px; right: 24px;
+      width: 72px; height: 72px;
+      background: rgba(251, 245, 232, 0.86);
+      border: 1px solid rgba(14, 59, 67, 0.3);
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+    }
+    .compass .dir {
+      position: absolute; font-family: "DM Mono", monospace;
+      font-weight: 500; font-size: 8px; opacity: 0.7;
+    }
+    .compass .n { top: 5px; left: 50%; transform: translateX(-50%); color: var(--rust); opacity: 1; }
+    .compass .s { bottom: 5px; left: 50%; transform: translateX(-50%); }
+    .compass .e { right: 6px; top: 50%; transform: translateY(-50%); }
+    .compass .w { left: 6px; top: 50%; transform: translateY(-50%); }
+    .compass-inner {
+      position: absolute; inset: 0;
+      transform-origin: center center;
+      transition: transform 0.25s ease-out;
+    }
+    .compass .needle {
+      position: absolute; left: 50%; top: 18%;
+      width: 3px; height: 64%;
+      transform: translateX(-50%);
+      background: linear-gradient(to bottom,
+        var(--rust) 0%, var(--rust) 50%,
+        var(--ink) 50%, var(--ink) 100%);
+      border-radius: 2px;
+      clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0 50%);
+    }
+    .compass .hub {
+      width: 6px; height: 6px; background: var(--ink);
+      border-radius: 50%; z-index: 2;
+    }
+
+    /* ---------- Bottom gauge panel (minimal strip) ---------- */
+    .panel {
+      position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%);
+      background: rgba(251, 245, 232, 0.82);
+      border: 1px solid rgba(14, 59, 67, 0.22);
+      border-radius: 10px;
+      padding: 7px 16px;
+      display: flex; align-items: center; gap: 14px;
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+    }
+    .gauge { display: flex; flex-direction: column; align-items: center; min-width: 56px; }
+    .gauge .label {
+      font-size: 7.5px; text-transform: uppercase; letter-spacing: 0.22em;
+      color: var(--ink-soft); font-weight: 500; opacity: 0.7;
+    }
+    .gauge .value {
+      font-family: "DM Mono", monospace; font-weight: 500;
+      font-size: 15px; line-height: 1.1; margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+    .gauge .unit {
+      font-size: 7.5px; letter-spacing: 0.1em; margin-top: 1px;
+      opacity: 0.4;
+    }
+    .divider { width: 1px; height: 28px; background: var(--ink); opacity: 0.15; }
+    .panel .throttle {
+      width: 46px; position: relative;
+      display: flex; flex-direction: column; align-items: center; gap: 2px;
+    }
+    .throttle .bar {
+      width: 100%; height: 3px; background: rgba(14, 59, 67, 0.12);
+      border-radius: 2px; overflow: hidden;
+    }
+    .throttle .bar .fill {
+      height: 100%; background: var(--rust);
+      transition: width 0.25s;
+    }
+    .throttle .label {
+      font-size: 7.5px; text-transform: uppercase; letter-spacing: 0.22em;
+      color: var(--ink-soft); font-weight: 500; opacity: 0.7;
+    }
+    .throttle .unit {
+      font-size: 7.5px; letter-spacing: 0.1em; opacity: 0.4;
+    }
+
+    /* ---------- Controls hint (bottom-right, tiny, fades) ---------- */
+    .hint {
+      position: absolute; bottom: 22px; right: 24px;
+      font-size: 8.5px; text-transform: uppercase; letter-spacing: 0.18em;
+      color: var(--cream); opacity: 0.55;
+      text-align: right;
+      line-height: 1.9;
+      text-shadow: 0 1px 6px rgba(0,0,0,0.6);
+      transition: opacity 0.4s;
+    }
+    .hint:hover { opacity: 0.95; }
+    .hint kbd {
+      display: inline-block; padding: 1px 5px;
+      background: rgba(251, 245, 232, 0.75); color: var(--ink);
+      border-radius: 4px;
+      font-family: "DM Mono", monospace; font-weight: 500;
+      font-size: 8.5px; letter-spacing: 0;
+      margin: 0 1px;
+      text-shadow: none;
+    }
+    .hint em { color: var(--rust-soft); font-style: italic; font-family: "Fraunces", serif; letter-spacing: 0; text-transform: none; font-size: 11px; }
+
+    /* ---------- Parents overlay (follows home position) ---------- */
+    .parents {
+      position: absolute; pointer-events: none;
+      transform: translate(-50%, -100%);
+      z-index: 20;
+      opacity: 0;
+      transition: opacity 0.6s ease;
+      filter: drop-shadow(0 4px 6px rgba(0,0,0,0.4));
+      font-size: 0;
+    }
+    .parents.show { opacity: 1; }
+    .parents .speech {
+      position: absolute; left: 50%; top: -14px;
+      transform: translate(-50%, -100%) rotate(-2.5deg);
+      background: var(--paper); border: 1.5px solid var(--ink);
+      padding: 7px 14px; border-radius: 16px 16px 16px 4px;
+      font-family: "Fraunces", serif; font-style: italic;
+      font-size: 14px; line-height: 1; white-space: nowrap;
+      box-shadow: 0 3px 0 var(--ink);
+      opacity: 0; transform-origin: bottom left;
+      animation: pop 0.5s 0.3s cubic-bezier(.3,1.7,.5,1) forwards;
+    }
+    @keyframes pop {
+      0% { opacity: 0; transform: translate(-50%, -80%) rotate(-10deg) scale(0.6); }
+      100% { opacity: 1; transform: translate(-50%, -100%) rotate(-2.5deg) scale(1); }
+    }
+    .parents .people {
+      display: flex; gap: 6px; align-items: flex-end;
+    }
+    .parents .person {
+      font-size: 48px; line-height: 1;
+      transform-origin: 50% 85%;
+      animation: wave 0.55s ease-in-out infinite alternate;
+    }
+    .parents .person:nth-child(2) { animation-delay: 0.27s; font-size: 46px; }
+    @keyframes wave {
+      from { transform: rotate(-9deg) translateY(0); }
+      to { transform: rotate(9deg) translateY(-3px); }
+    }
+
+    /* ---------- Toasts ---------- */
+    .toast {
+      position: absolute; top: 50%; left: 50%;
+      transform: translate(-50%, -50%) scale(0.9);
+      background: var(--paper); border: 2px solid var(--ink);
+      border-radius: 20px; padding: 24px 32px;
+      font-family: "Fraunces", serif; font-style: italic;
+      font-size: 22px;
+      box-shadow: 0 9px 0 var(--ink), 0 28px 50px -10px rgba(0,0,0,0.5);
+      text-align: center;
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.45s, transform 0.45s cubic-bezier(.3,1.5,.5,1);
+      z-index: 30;
+    }
+    .toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    .toast strong { font-style: normal; color: var(--rust); font-weight: 600; }
+    .toast small {
+      display: block; margin-top: 6px;
+      font-family: "DM Mono", monospace; font-style: normal;
+      font-size: 10px; letter-spacing: 0.22em; text-transform: uppercase;
+      opacity: 0.6;
+    }
+
+    /* ---------- Setup screen ---------- */
+    .setup {
+      position: fixed; inset: 0; z-index: 100;
+      background: linear-gradient(135deg, #0E3B43 0%, #1a5560 100%);
+      display: flex; align-items: center; justify-content: center;
+      backdrop-filter: blur(10px);
+      overflow: hidden;
+    }
+    .setup::before {
+      content: "✈"; position: absolute; top: -20px; right: -40px;
+      font-size: 420px; color: rgba(224, 122, 60, 0.07);
+      transform: rotate(-20deg); pointer-events: none;
+      font-family: serif;
+    }
+    .setup.hidden { display: none; }
+    .setup .card {
+      background: var(--paper); border: 2.5px solid var(--ink);
+      border-radius: 28px; padding: 40px 44px;
+      max-width: 540px; width: 92%;
+      box-shadow: 0 14px 0 var(--ink), 0 40px 80px -20px rgba(0,0,0,0.6);
+      position: relative; z-index: 2;
+      transform: rotate(-0.7deg);
+    }
+    .setup .card::after {
+      content: ""; position: absolute; top: -14px; right: 32px;
+      width: 44px; height: 24px;
+      background: var(--rust); border: 1.5px solid var(--ink);
+      border-radius: 4px;
+      transform: rotate(6deg);
+      box-shadow: 0 3px 0 var(--ink);
+    }
+    .setup h1 {
+      font-family: "Fraunces", serif; font-style: italic;
+      font-weight: 500;
+      font-size: 54px; line-height: 0.95; margin: 0 0 8px;
+      letter-spacing: -0.035em;
+    }
+    .setup h1 em {
+      color: var(--rust); font-style: normal;
+      font-variation-settings: "opsz" 144;
+    }
+    .setup .tagline {
+      font-size: 12.5px; line-height: 1.75; opacity: 0.8;
+      margin: 10px 0 28px; max-width: 42ch;
+    }
+    .setup label {
+      display: block;
+      font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.22em;
+      margin: 16px 0 7px; color: var(--ink-soft); font-weight: 500;
+    }
+    .setup input {
+      width: 100%; padding: 12px 14px;
+      border: 1.5px solid var(--ink); border-radius: 10px;
+      font-family: "DM Mono", monospace; font-size: 12px;
+      background: var(--cream); color: var(--ink);
+      outline: none;
+      transition: box-shadow 0.15s;
+    }
+    .setup input:focus { box-shadow: 0 0 0 3px rgba(224, 122, 60, 0.3); }
+    .setup .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .setup button {
+      margin-top: 26px; width: 100%;
+      background: var(--rust); color: var(--paper);
+      border: 2px solid var(--ink); border-radius: 14px;
+      padding: 14px; font-family: "Fraunces", serif;
+      font-size: 18px; font-weight: 600; font-style: italic;
+      cursor: pointer;
+      box-shadow: 0 6px 0 var(--ink);
+      transition: transform 0.08s, box-shadow 0.08s;
+      letter-spacing: 0.01em;
+    }
+    .setup button:hover { background: var(--rust-soft); }
+    .setup button:active { transform: translateY(5px); box-shadow: 0 1px 0 var(--ink); }
+    .setup .tiny {
+      margin-top: 16px; font-size: 9.5px; opacity: 0.55;
+      text-transform: uppercase; letter-spacing: 0.15em; text-align: center;
+    }
+    .setup .tiny a { color: var(--rust); text-decoration: none; }
+
+    /* ---------- Settings button (in-game, re-open config) ---------- */
+    .cog {
+      position: absolute; top: 20px; right: 110px;
+      width: 24px; height: 24px; border-radius: 50%;
+      background: rgba(251, 245, 232, 0.8); border: 1px solid rgba(14, 59, 67, 0.35);
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer; font-size: 11px;
+      transition: transform 0.15s, opacity 0.2s;
+      opacity: 0.75;
+    }
+    .cog:hover { transform: rotate(45deg); opacity: 1; }
+
+    @media (max-width: 760px) {
+      .waypoints { display: none; }
+      .compass { width: 90px; height: 90px; top: 92px; }
+      .panel { padding: 10px 16px; gap: 14px; bottom: 20px; }
+      .gauge { min-width: 56px; }
+      .gauge .value { font-size: 22px; }
+      .hint { display: none; }
+      .logo { font-size: 26px; }
+    }
+  </style>
+</head>
+<body>
+
+  <div id="cesiumContainer"></div>
+  <div class="vignette"></div>
+  <div class="grain"></div>
+
+  <div class="hud">
+    <div class="top-bar">
+      <div class="logo">
+        Fly<em>over</em>.
+        <span class="sub">a toy plane · over home</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <div id="user" class="user" hidden>
+          <img id="userAvatar" alt="" />
+          <span id="userName"></span>
+          <button id="signOut" title="Sign out">×</button>
+        </div>
+        <div id="signIn" class="sign-in" hidden>Sign in with Google</div>
+        <div id="mode" class="mode"><span class="dot"></span><span id="modeLabel">Pilot</span></div>
+      </div>
+    </div>
+
+    <div class="cog" id="cog" title="Settings">⚙</div>
+
+    <div class="waypoints">
+      <h3>Course <span class="count" id="wpCount">0 pts</span></h3>
+      <ul id="wpList"></ul>
+      <button class="add" id="addWp">+ Drop a waypoint</button>
+    </div>
+
+    <div class="compass">
+      <span class="dir n">N</span>
+      <span class="dir s">S</span>
+      <span class="dir e">E</span>
+      <span class="dir w">W</span>
+      <div class="compass-inner" id="compassInner">
+        <div class="needle"></div>
+      </div>
+      <div class="hub"></div>
+    </div>
+
+    <div class="panel">
+      <div class="gauge"><div class="label">Altitude</div><div class="value" id="alt">0</div><div class="unit">METRES</div></div>
+      <div class="divider"></div>
+      <div class="gauge"><div class="label">Speed</div><div class="value" id="spd">0</div><div class="unit">KM / H</div></div>
+      <div class="divider"></div>
+      <div class="gauge"><div class="label">Heading</div><div class="value" id="hdg">0°</div><div class="unit">COMPASS</div></div>
+      <div class="divider"></div>
+      <div class="gauge"><div class="label">Next</div><div class="value" id="nxt">—</div><div class="unit" id="nxtDist">NO WAYPOINT</div></div>
+      <div class="divider"></div>
+      <div class="throttle">
+        <div class="label">Thr</div>
+        <div class="bar"><div class="fill" id="thr" style="width:55%"></div></div>
+        <div class="unit" id="thrLabel">CRUISE</div>
+      </div>
+    </div>
+
+    <div class="hint">
+      <kbd>←</kbd><kbd>→</kbd> bank · <kbd>↑</kbd><kbd>↓</kbd> climb · <kbd>Space</kbd> boost<br>
+      <em>let go</em> and autopilot takes over
+    </div>
+  </div>
+
+  <div class="parents" id="parents">
+    <div class="speech" id="parentsSpeech">Hej skat! Vi vinker!</div>
+    <div class="people">
+      <div class="person">👨‍🦳</div>
+      <div class="person">👩‍🦳</div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <div class="setup" id="setup">
+    <div class="card">
+      <h1>Fly<em>over</em>.</h1>
+      <div class="tagline">
+        A toy aeroplane, a quiet Sunday, and the sky. Fly over Mum &amp; Dad's house and they'll trot into the garden and wave at you. Let go of the controls — the plane steers itself.
+      </div>
+
+      <label>Parents' house · latitude, longitude</label>
+      <div class="row">
+        <input id="homeLat" type="text" placeholder="55.6761" />
+        <input id="homeLon" type="text" placeholder="12.5683" />
+      </div>
+
+      <label>Cesium Ion token <span style="text-transform:none;letter-spacing:0;opacity:0.6;font-family:'Fraunces';font-style:italic;">(satellite imagery + 3D buildings + real terrain)</span></label>
+      <input id="ionToken" type="text" placeholder="eyJhbGciOi… — get one free at ion.cesium.com" />
+
+      <label>Google Maps Platform API key <span style="text-transform:none;letter-spacing:0;opacity:0.6;font-family:'Fraunces';font-style:italic;">(photorealistic 3D tiles — not available in EEA)</span></label>
+      <input id="apiKey" type="text" placeholder="AIza… — leave blank unless outside the EU" />
+
+      <button id="startBtn">Clear for takeoff →</button>
+      <div class="tiny">Can't remember their coordinates? Right-click on Google Maps → <strong>What's here?</strong></div>
+    </div>
+  </div>
+
+  <!-- Deploy-time config (OAuth Client ID etc.) — created by the
+       container entrypoint; missing in local dev is fine. -->
+  <script src="/config.js" onerror="window.FLYOVER_CONFIG={}"></script>
+
+  <!-- Google Identity Services (optional sign-in) -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+
+  <script src="https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/Cesium.js"></script>
+  <script>
+    window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/';
+  </script>
+  <script src="./flyover.js"></script>
+</body>
+</html>
