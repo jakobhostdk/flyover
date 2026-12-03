@@ -136,6 +136,10 @@
       opacity: 0.85;
     }
     .sign-in:hover { opacity: 1; }
+    /* Google-rendered button takes over — drop the cream-pill styling */
+    .sign-in.g-slot {
+      background: transparent; border: none; padding: 0; opacity: 1;
+    }
     @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 
     /* ---------- Waypoints card (top-left) ---------- */

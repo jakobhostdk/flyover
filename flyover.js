@@ -85,15 +85,24 @@
     window.google.accounts.id.initialize({
       client_id: GOOGLE_CLIENT_ID,
       callback: window.handleGoogleCredential,
+      use_fedcm_for_prompt: true,
       auto_select: true,
     });
-    const btn = $("signIn");
-    if (btn) {
-      btn.addEventListener("click", () => {
-        window.google.accounts.id.prompt();
+    // Render Google's own button in place of the chip — immune to
+    // One Tap cooldown and works on every click.
+    const slot = $("signIn");
+    if (slot) {
+      slot.textContent = "";
+      slot.classList.add("g-slot"); // strip the cream-pill styling
+      window.google.accounts.id.renderButton(slot, {
+        type: "standard",
+        theme: "outline",
+        size: "medium",
+        text: "signin_with",
+        shape: "pill",
       });
     }
-    // Trigger silent "one-tap" if not signed in yet
+    // One Tap: at most once per page load, never from a click.
     if (!loadUser()) window.google.accounts.id.prompt();
   }
 
