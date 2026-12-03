@@ -10,6 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
 
   <link href="https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+  <link href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" rel="stylesheet">
 
   <style>
     :root {
@@ -199,6 +200,62 @@
       border-style: solid; border-color: var(--rust);
       animation: throb 1.4s ease-in-out infinite;
     }
+    .waypoints .warp {
+      margin-top: 8px; width: 100%;
+      background: rgba(255,255,255,0.4);
+      border: 1px solid rgba(14, 59, 67, 0.2);
+      color: var(--ink);
+      padding: 6px 9px; border-radius: 7px;
+      font-family: "DM Mono", monospace; font-size: 10px;
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .waypoints .warp:focus {
+      border-color: var(--rust);
+      box-shadow: 0 0 0 3px rgba(224, 122, 60, 0.18);
+    }
+    .waypoints .warp.loading {
+      background: rgba(224, 122, 60, 0.15);
+      border-color: var(--rust);
+      color: var(--ink-soft);
+    }
+    .waypoints .warp.error {
+      border-color: #c74c4c;
+      box-shadow: 0 0 0 3px rgba(199, 76, 76, 0.18);
+    }
+
+    /* ---------- Minimap (below the compass) ---------- */
+    .minimap {
+      position: absolute; top: 148px; right: 24px;
+      width: 150px; height: 150px;
+      border-radius: 50%;
+      border: 1px solid rgba(14, 59, 67, 0.3);
+      overflow: hidden;
+      background: rgba(251, 245, 232, 0.86);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      z-index: 5;
+    }
+    .minimap .leaflet-container {
+      width: 100%; height: 100%;
+      background: var(--cream);
+      filter: saturate(0.65) contrast(0.95);
+    }
+    /* Custom markers rendered inside the minimap */
+    .mm-plane {
+      width: 18px; height: 18px;
+      transform: rotate(var(--h, 0deg));
+      transform-origin: center;
+      filter: drop-shadow(0 1px 2px rgba(0,0,0,0.4));
+    }
+    .mm-plane svg { width: 100%; height: 100%; display: block; }
+    .mm-home, .mm-pin {
+      border: 1.5px solid var(--ink);
+      border-radius: 50%;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.25);
+    }
+    .mm-home { width: 10px; height: 10px; background: var(--rose); border-radius: 2px; }
+    .mm-pin  { width: 8px; height: 8px; background: var(--rust); }
     @keyframes throb {
       0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); }
     }
@@ -504,7 +561,10 @@
       <h3>Course <span class="count" id="wpCount">0 pts</span></h3>
       <ul id="wpList"></ul>
       <button class="add" id="addWp">+ Drop a waypoint</button>
+      <input class="warp" id="warp" type="text" placeholder="warp to address…" autocomplete="off" />
     </div>
+
+    <div id="minimap" class="minimap"></div>
 
     <div class="compass">
       <span class="dir n">N</span>
@@ -580,6 +640,7 @@
   <!-- Google Identity Services (optional sign-in) -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/Cesium.js"></script>
   <script>
     window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/';

@@ -532,6 +532,8 @@
     let routeLine = null;       // dashed rust line
     let routeGlow = null;       // soft orange halo under it
 
+    const routeChangeHandlers = []; // minimap and other subscribers
+
     function rebuildRoute() {
       // Home pin (built once)
       if (!homeEntity) {
@@ -625,6 +627,8 @@
           }),
         },
       });
+
+      routeChangeHandlers.forEach((h) => h());
     }
 
     // Expanding ring that fades out — "you reached a waypoint" feedback
@@ -660,6 +664,113 @@
     }
 
     rebuildRoute();
+
+    // -- Minimap (Leaflet) -------------------------------------
+    const miniEl = $("minimap");
+    const mini = L.map(miniEl, {
+      attributionControl: false,
+      zoomControl: false,
+      dragging: false,
+      scrollWheelZoom: false,
+      doubleClickZoom: false,
+      keyboard: false,
+      boxZoom: false,
+      touchZoom: false,
+      tap: false,
+    }).setView([craft.lat, craft.lon], 14);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 18,
+      crossOrigin: true,
+    }).addTo(mini);
+
+    const planeIconSvg =
+      `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+         <path d="M12 2 L14 10 L22 12 L14 14 L12 22 L10 14 L2 12 L10 10 Z"
+               fill="#E07A3C" stroke="#0E3B43" stroke-width="1.6" stroke-linejoin="round"/>
+       </svg>`;
+    const planeIcon = L.divIcon({
+      className: "mm-plane",
+      html: planeIconSvg,
+      iconSize: [18, 18],
+      iconAnchor: [9, 9],
+    });
+    const planeMarker = L.marker([craft.lat, craft.lon], {
+      icon: planeIcon,
+      interactive: false,
+      keyboard: false,
+    }).addTo(mini);
+
+    let miniWpLayers = [];
+    function rebuildMiniWaypoints() {
+      miniWpLayers.forEach((l) => mini.removeLayer(l));
+      miniWpLayers = [];
+      waypoints.forEach((w) => {
+        const icon = L.divIcon({
+          className: w.isHome ? "mm-home" : "mm-pin",
+          iconSize: w.isHome ? [10, 10] : [8, 8],
+          iconAnchor: w.isHome ? [5, 5] : [4, 4],
+        });
+        miniWpLayers.push(
+          L.marker([w.lat, w.lon], { icon, interactive: false, keyboard: false }).addTo(mini)
+        );
+      });
+    }
+    rebuildMiniWaypoints();
+    routeChangeHandlers.push(rebuildMiniWaypoints);
+
+    // Throttled minimap update — Leaflet is cheap but no need for 60 fps
+    let lastMiniUpdate = 0;
+    function updateMinimap(now) {
+      if (now - lastMiniUpdate < 120) return;
+      lastMiniUpdate = now;
+      planeMarker.setLatLng([craft.lat, craft.lon]);
+      const el = planeMarker.getElement();
+      if (el) el.style.setProperty("--h", craft.heading + "deg");
+      mini.panTo([craft.lat, craft.lon], { animate: false, noMoveStart: true });
+    }
+
+    // -- Warp to address (Nominatim) ---------------------------
+    const warpEl = $("warp");
+    async function geocode(query) {
+      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`;
+      const r = await fetch(url, { headers: { "Accept-Language": "en,da" } });
+      if (!r.ok) throw new Error(`geocoder ${r.status}`);
+      const results = await r.json();
+      if (!results.length) throw new Error("no match");
+      return {
+        lat: parseFloat(results[0].lat),
+        lon: parseFloat(results[0].lon),
+        name: results[0].display_name,
+      };
+    }
+    function warpTo(lat, lon, alt) {
+      craft.lat = lat;
+      craft.lon = lon;
+      craft.alt = alt ?? 500;
+      craft.speed = 55;
+      craft.pitch = 0;
+      craft.roll = 0;
+      mini.setView([lat, lon], 14, { animate: false });
+    }
+    warpEl.addEventListener("keydown", async (e) => {
+      if (e.key !== "Enter") return;
+      const q = warpEl.value.trim();
+      if (!q) return;
+      warpEl.classList.remove("error");
+      warpEl.classList.add("loading");
+      try {
+        const { lat, lon, name } = await geocode(q);
+        warpTo(lat, lon, 500);
+        toast("Warped.", (name.split(",")[0] || "").slice(0, 32));
+        warpEl.value = "";
+      } catch (err) {
+        warpEl.classList.add("error");
+        toast("Address not found.", String(err.message || err));
+        setTimeout(() => warpEl.classList.remove("error"), 1500);
+      } finally {
+        warpEl.classList.remove("loading");
+      }
+    });
 
     // -- Click-to-drop waypoint --------------------------------
     let arming = false;
@@ -698,6 +809,9 @@
     ]);
     window.addEventListener("keydown", (e) => {
       if (!setup.classList.contains("hidden")) return;
+      // Don't hijack arrow / space when the user is typing in a field
+      const tag = (e.target && e.target.tagName) || "";
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
       if (!INPUT_KEYS.has(e.key)) return;
       keys[e.key] = true;
       lastInputAt = performance.now();
@@ -1028,6 +1142,7 @@
 
       // --- HUD + overlays -------------------------------------
       updateParentsOverlay();
+      updateMinimap(now);
       refreshHud();
     });
 
