@@ -324,6 +324,20 @@
       font-size: 7.5px; letter-spacing: 0.1em; margin-top: 1px;
       opacity: 0.4;
     }
+    .gauge .target {
+      color: var(--rust); opacity: 0.85;
+      cursor: pointer;
+      padding: 0 2px;
+      border-radius: 3px;
+      transition: background 0.15s;
+    }
+    .gauge .target:hover { background: rgba(224, 122, 60, 0.15); opacity: 1; }
+    .gauge .target.editing {
+      outline: none;
+      background: rgba(224, 122, 60, 0.2);
+      color: var(--ink);
+      min-width: 32px; display: inline-block; text-align: center;
+    }
     .divider { width: 1px; height: 28px; background: var(--ink); opacity: 0.15; }
     .panel .throttle {
       width: 46px; position: relative;
@@ -578,9 +592,17 @@
     </div>
 
     <div class="panel">
-      <div class="gauge"><div class="label">Altitude</div><div class="value" id="alt">0</div><div class="unit">METRES</div></div>
+      <div class="gauge">
+        <div class="label">Altitude</div>
+        <div class="value" id="alt">0</div>
+        <div class="unit">METRES · <span class="target" id="altTarget" title="Click to set cruise altitude (m)">↑ 430</span></div>
+      </div>
       <div class="divider"></div>
-      <div class="gauge"><div class="label">Speed</div><div class="value" id="spd">0</div><div class="unit">KM / H</div></div>
+      <div class="gauge">
+        <div class="label">Speed</div>
+        <div class="value" id="spd">0</div>
+        <div class="unit">KM / H · <span class="target" id="spdTarget" title="Click to set cruise speed (km/h)">↑ 198</span></div>
+      </div>
       <div class="divider"></div>
       <div class="gauge"><div class="label">Heading</div><div class="value" id="hdg">0°</div><div class="unit">COMPASS</div></div>
       <div class="divider"></div>

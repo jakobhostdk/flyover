@@ -475,8 +475,10 @@
       heading: 300, // 0 = north
       pitch: 2,
       roll: 0,
-      speed: 55, // m/s
+      speed: 55, // m/s — instantaneous
       mode: "plane", // plane | car | ship
+      targetAlt: 430, // metres — what autopilot aims for
+      targetSpeed: 55, // m/s — what cruise settles at
     };
 
     // Position/orientation entity (plain billboard sprite)
@@ -665,6 +667,50 @@
 
     rebuildRoute();
 
+    // -- Click-to-edit cruise altitude / speed -----------------
+    function makeEditable(el, read, write, min, max) {
+      el.addEventListener("click", () => {
+        if (el.classList.contains("editing")) return;
+        el.classList.add("editing");
+        el.contentEditable = "true";
+        el.textContent = String(Math.round(read()));
+        // Select all
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const sel = window.getSelection();
+        sel.removeAllRanges(); sel.addRange(range);
+        el.focus();
+      });
+      const commit = (accept) => {
+        if (!el.classList.contains("editing")) return;
+        el.classList.remove("editing");
+        el.contentEditable = "false";
+        if (accept) {
+          const n = parseFloat(el.textContent.replace(/[^\d.-]/g, ""));
+          if (!isNaN(n)) write(clamp(n, min, max));
+        }
+        // Refresh in case value was clamped or rejected
+        el.textContent = "↑ " + Math.round(read());
+      };
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); commit(true); el.blur(); }
+        else if (e.key === "Escape") { commit(false); el.blur(); }
+      });
+      el.addEventListener("blur", () => commit(true));
+    }
+    makeEditable(
+      altTargetEl,
+      () => craft.targetAlt,
+      (v) => { craft.targetAlt = v; toast("Cruise altitude", Math.round(v) + " m"); },
+      30, 12000
+    );
+    makeEditable(
+      spdTargetEl,
+      () => craft.targetSpeed * 3.6,
+      (v) => { craft.targetSpeed = v / 3.6; toast("Cruise speed", Math.round(v) + " km/h"); },
+      40, 400
+    );
+
     // -- Minimap (Leaflet) -------------------------------------
     const miniEl = $("minimap");
     const mini = L.map(miniEl, {
@@ -826,6 +872,7 @@
 
     // -- HUD elements ------------------------------------------
     const altEl = $("alt"), spdEl = $("spd"), hdgEl = $("hdg");
+    const altTargetEl = $("altTarget"), spdTargetEl = $("spdTarget");
     const nxtEl = $("nxt"), nxtDistEl = $("nxtDist");
     const thrEl = $("thr"), thrLabel = $("thrLabel");
     const modeEl = $("mode"), modeLabel = $("modeLabel");
@@ -848,6 +895,12 @@
       altEl.textContent = Math.max(0, Math.round(craft.alt));
       spdEl.textContent = Math.round(craft.speed * 3.6);
       hdgEl.textContent = Math.round(craft.heading) + "°";
+      if (altTargetEl && !altTargetEl.classList.contains("editing")) {
+        altTargetEl.textContent = "↑ " + Math.round(craft.targetAlt);
+      }
+      if (spdTargetEl && !spdTargetEl.classList.contains("editing")) {
+        spdTargetEl.textContent = "↑ " + Math.round(craft.targetSpeed * 3.6);
+      }
       compassInner.style.transform = `rotate(${craft.heading}deg)`;
 
       const target = waypoints[0];
@@ -1026,8 +1079,7 @@
         }
         // Easy altitude keeping
         if (craft.mode === "plane") {
-          const alt_target = 430;
-          const altErr = alt_target - craft.alt;
+          const altErr = craft.targetAlt - craft.alt;
           craft.pitch = lerp(craft.pitch, clamp(altErr * 0.02, -8, 10), 1.6 * dt);
         } else {
           craft.pitch = lerp(craft.pitch, 0, 2 * dt);
@@ -1161,13 +1213,19 @@
   }
 
   function cruiseFor(mode) {
+    // Plane cruise is user-settable via the craft state; cars and
+    // boats use fixed sensible defaults.
     if (mode === "car") return 18;   // ~65 km/h
     if (mode === "ship") return 7;   // ~25 km/h
-    return 55;                        // ~200 km/h
+    const w = window.flyover;
+    return (w && w.craft && w.craft.targetSpeed) || 55;
   }
   function topSpeedFor(mode) {
     if (mode === "car") return 32;
     if (mode === "ship") return 13;
-    return 95;
+    const w = window.flyover;
+    // Boost = 60 % above the cruise target
+    const t = (w && w.craft && w.craft.targetSpeed) || 55;
+    return Math.max(70, t * 1.6);
   }
 })();
