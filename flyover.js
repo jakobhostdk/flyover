@@ -988,13 +988,12 @@
         `[out:json][timeout:15];` +
         `(node["place"~"city|town|village"](around:${radiusM},${lat},${lon}););` +
         `out body 60;`;
-      const url = "https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(q);
-      const r = await fetch(url);
-      if (!r.ok) return [];
-      const data = await r.json();
-      return (data.elements || [])
-        .map((e) => ({ lat: e.lat, lon: e.lon, name: e.tags && e.tags.name }))
-        .filter((t) => t.lat != null && t.name);
+      try {
+        const data = await overpassPOST(q);
+        return (data.elements || [])
+          .map((e) => ({ lat: e.lat, lon: e.lon, name: e.tags && e.tags.name }))
+          .filter((t) => t.lat != null && t.name);
+      } catch { return []; }
     }
     async function wanderNext() {
       if (wanderBusy) return;
@@ -1102,6 +1101,39 @@
       return key ? { key, filters: POI_TYPES[key], radiusM: radiusKm * 1000 } : null;
     }
 
+    const OVERPASS_MIRRORS = [
+      "https://overpass.kumi.systems/api/interpreter",
+      "https://lz4.overpass-api.de/api/interpreter",
+      "https://overpass-api.de/api/interpreter",
+      "https://z.overpass-api.de/api/interpreter",
+    ];
+
+    async function overpassPOST(query) {
+      // Race through the mirrors with a per-request timeout and
+      // fall through on 429/502/504 or network errors.
+      let lastErr;
+      for (const url of OVERPASS_MIRRORS) {
+        const ctrl = new AbortController();
+        const to = setTimeout(() => ctrl.abort(), 20_000);
+        try {
+          const r = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: "data=" + encodeURIComponent(query),
+            signal: ctrl.signal,
+          });
+          clearTimeout(to);
+          if (r.ok) return r.json();
+          lastErr = new Error(`${new URL(url).host} → ${r.status}`);
+        } catch (e) {
+          lastErr = e;
+        } finally {
+          clearTimeout(to);
+        }
+      }
+      throw lastErr || new Error("all Overpass mirrors unreachable");
+    }
+
     async function searchPOIs(key, filters, radiusM) {
       const parts = [];
       for (const f of filters) {
@@ -1109,14 +1141,8 @@
         parts.push(`way${f}(around:${radiusM},${craft.lat},${craft.lon});`);
         parts.push(`relation${f}(around:${radiusM},${craft.lat},${craft.lon});`);
       }
-      const q = `[out:json][timeout:45];(${parts.join("")});out center 120;`;
-      const r = await fetch("https://overpass-api.de/api/interpreter", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: "data=" + encodeURIComponent(q),
-      });
-      if (!r.ok) throw new Error(`overpass ${r.status}`);
-      const data = await r.json();
+      const q = `[out:json][timeout:25];(${parts.join("")});out center 120;`;
+      const data = await overpassPOST(q);
       const seen = new Set();
       const pois = [];
       for (const e of (data.elements || [])) {
