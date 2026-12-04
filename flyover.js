@@ -1506,8 +1506,8 @@
         const ORBIT_RADIUS  = 300;   // metres from the POI
         const ORBIT_AGL     = 100;   // metres above ground around the POI
         const ORBIT_TIMEOUT = 80_000; // hard cap in ms (safety net)
-        const TRANSIT_ALT_MIN   = 1800;
-        const TRANSIT_SPEED_MIN = 83;   // 83 m/s ≈ 300 km/h
+        const TRANSIT_ALT_MIN   = 4000; // cruising-airliner altitude
+        const TRANSIT_SPEED_MIN = 280;  // 280 m/s ≈ 1008 km/h → jet morph
 
         let profileAlt = Math.max(craft.targetAlt, TRANSIT_ALT_MIN);
         let profileSpeed = Math.max(craft.targetSpeed, TRANSIT_SPEED_MIN);
