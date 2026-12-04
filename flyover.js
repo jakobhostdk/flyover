@@ -1035,18 +1035,17 @@
       try {
         let towns = await fetchNearbyTowns(craft.lat, craft.lon, 30000);
         if (!towns.length) towns = await fetchNearbyTowns(craft.lat, craft.lon, 80000);
-        let pick;
-        if (towns.length) {
-          // Prefer somewhere ≥ 4 km away so we have a flight, not a hop
-          const far = towns.filter((t) => haversine(craft.lat, craft.lon, t.lat, t.lon) > 4000);
-          const pool = far.length ? far : towns;
-          pick = pool[Math.floor(Math.random() * pool.length)];
-        } else {
-          // No OSM data nearby — fall back to a random bearing over empty terrain
-          const bearing = Math.random() * 360;
-          const dest = moveByBearing(craft.lat, craft.lon, bearing, 25000);
-          pick = { lat: dest.lat, lon: dest.lon, name: "the horizon" };
+        if (!towns.length) towns = await fetchNearbyTowns(craft.lat, craft.lon, 200000);
+        if (!towns.length) {
+          // Nothing found — don't drop a dummy "the horizon" pin.
+          // Free-flight mode in the main loop will handle it and
+          // we'll retry in a bit when we've drifted elsewhere.
+          wanderNextAt = performance.now() + 30_000;
+          return;
         }
+        const far = towns.filter((t) => haversine(craft.lat, craft.lon, t.lat, t.lon) > 4000);
+        const pool = far.length ? far : towns;
+        const pick = pool[Math.floor(Math.random() * pool.length)];
         waypoints.push(pick);
         rebuildRoute();
         toast("Cruising to", pick.name);
@@ -1054,7 +1053,7 @@
         console.warn("wander failed", e);
       } finally {
         wanderBusy = false;
-        wanderNextAt = performance.now() + 3000; // small cool-down
+        wanderNextAt = performance.now() + 3000;
       }
     }
 
