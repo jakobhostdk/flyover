@@ -1076,40 +1076,45 @@
     });
 
     // -- POI search: "unesco within 100km" → waypoint road trip
+    // Each filter is a plain Overpass tag selector. Composite
+    // filters (multiple options) are expressed as a Union of
+    // simple selectors joined with "|".
     const POI_TYPES = {
-      unesco:     '["heritage:operator"~"whc",i]',
-      heritage:   '["heritage"]',
-      castle:     '["historic"="castle"]',
-      church:     '["amenity"="place_of_worship"]',
-      museum:     '["tourism"="museum"]',
-      lighthouse: '["man_made"="lighthouse"]',
-      ruins:      '["historic"~"ruins|archaeological_site"]',
-      waterfall:  '["waterway"="waterfall"]',
-      viewpoint:  '["tourism"="viewpoint"]',
-      mountain:   '["natural"="peak"]',
-      windmill:   '["man_made"="windmill"]',
-      monument:   '["historic"~"monument|memorial"]',
+      unesco:     ['["heritage"="1"]'],
+      heritage:   ['["heritage"]'],
+      castle:     ['["historic"="castle"]'],
+      church:     ['["amenity"="place_of_worship"]'],
+      museum:     ['["tourism"="museum"]'],
+      lighthouse: ['["man_made"="lighthouse"]'],
+      ruins:      ['["historic"="ruins"]', '["historic"="archaeological_site"]'],
+      waterfall:  ['["waterway"="waterfall"]'],
+      viewpoint:  ['["tourism"="viewpoint"]'],
+      mountain:   ['["natural"="peak"]'],
+      windmill:   ['["man_made"="windmill"]'],
+      monument:   ['["historic"="monument"]', '["historic"="memorial"]'],
     };
 
     function parsePoiQuery(q) {
       const lower = q.toLowerCase();
       const radiusMatch = lower.match(/(\d+)\s*k?m/);
       const radiusKm = radiusMatch ? Math.max(5, Math.min(500, parseInt(radiusMatch[1]))) : 100;
-      // pick the first keyword that appears in the query
       const key = Object.keys(POI_TYPES).find((k) => lower.includes(k));
-      return key ? { key, filter: POI_TYPES[key], radiusM: radiusKm * 1000 } : null;
+      return key ? { key, filters: POI_TYPES[key], radiusM: radiusKm * 1000 } : null;
     }
 
-    async function searchPOIs(key, filter, radiusM) {
-      const q =
-        `[out:json][timeout:30];` +
-        `(` +
-          `node${filter}(around:${radiusM},${craft.lat},${craft.lon});` +
-          `way${filter}(around:${radiusM},${craft.lat},${craft.lon});` +
-          `relation${filter}(around:${radiusM},${craft.lat},${craft.lon});` +
-        `);out center 80;`;
-      const url = "https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(q);
-      const r = await fetch(url);
+    async function searchPOIs(key, filters, radiusM) {
+      const parts = [];
+      for (const f of filters) {
+        parts.push(`node${f}(around:${radiusM},${craft.lat},${craft.lon});`);
+        parts.push(`way${f}(around:${radiusM},${craft.lat},${craft.lon});`);
+        parts.push(`relation${f}(around:${radiusM},${craft.lat},${craft.lon});`);
+      }
+      const q = `[out:json][timeout:45];(${parts.join("")});out center 120;`;
+      const r = await fetch("https://overpass-api.de/api/interpreter", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "data=" + encodeURIComponent(q),
+      });
       if (!r.ok) throw new Error(`overpass ${r.status}`);
       const data = await r.json();
       const seen = new Set();
@@ -1160,7 +1165,7 @@
       poiEl.classList.remove("error");
       poiEl.classList.add("loading");
       try {
-        const pois = await searchPOIs(parsed.key, parsed.filter, parsed.radiusM);
+        const pois = await searchPOIs(parsed.key, parsed.filters, parsed.radiusM);
         if (!pois.length) {
           toast("No " + parsed.key + " nearby.", "try a bigger radius");
           return;
