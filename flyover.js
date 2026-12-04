@@ -163,10 +163,15 @@
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !settingsEl.hidden) closeSettings();
   });
+  // Strip ALL whitespace — not just ends — because pasted tokens
+  // (especially JWTs copied across chats) sometimes carry stray
+  // spaces inside and Ion silently rejects them as INVALID_TOKEN.
+  const cleanToken = (s) => (s || "").replace(/\s+/g, "");
+
   setSaveBtn.addEventListener("click", () => {
     const c = loadConfig();
-    c.ionToken = setIonEl.value.trim();
-    c.apiKey = setGoogleEl.value.trim();
+    c.ionToken = cleanToken(setIonEl.value);
+    c.apiKey = cleanToken(setGoogleEl.value);
     c.parents = $("setParents").checked;
     saveConfig(c);
     setStatusEl.textContent = "Saved. Reloading…";
@@ -518,9 +523,10 @@
   // ------------------------------------------------------------
   async function launch(config) {
     // Must be set BEFORE constructing the Viewer so default
-    // imagery and terrain use the right account.
+    // imagery and terrain use the right account. Strip any stray
+    // whitespace that came along with a paste.
     if (config.ionToken) {
-      Cesium.Ion.defaultAccessToken = config.ionToken;
+      Cesium.Ion.defaultAccessToken = String(config.ionToken).replace(/\s+/g, "");
     }
 
     // -- Cesium viewer -----------------------------------------
