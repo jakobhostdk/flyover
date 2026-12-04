@@ -1496,15 +1496,18 @@
       if (autopilot) {
         const target = waypoints[0];
         // --- Transit / approach / orbit profile ----------------
-        // Far  (> 5 km) : push up to ≥ 1800 m and ≥ 83 m/s (300 km/h, jumbo)
-        // Near (0.5 – 5 km): descend smoothly to ~180 m above terrain,
+        // Far  (> 5 km) : push up to ≥ 1800 m and ≥ 300 km/h (jumbo morph)
+        // Near (0.9 – 5 km): descend smoothly to ~100 m above terrain,
         //                    slow to ~28 m/s (~100 km/h) for sightseeing
-        // Over (< 0.5 km): tight clockwise orbit, then pop the waypoint
-        const TRANSIT_START = 5000; // full transit profile beyond 5 km
-        const ORBIT_DIST    = 500;  // start circling within 500 m
-        const ORBIT_SECONDS = 14;
-        const TRANSIT_ALT_MIN   = 1800; // boost minimum altitude en route
-        const TRANSIT_SPEED_MIN = 83;   // 83 m/s ≈ 300 km/h → jumbo morph
+        // Over (< 0.9 km): hold a 300 m-radius circle at 100 m AGL
+        //                  until a full 360° lap is complete, then pop
+        const TRANSIT_START = 5000;
+        const ORBIT_ENTER   = 900;   // start the circular approach within 900 m
+        const ORBIT_RADIUS  = 300;   // metres from the POI
+        const ORBIT_AGL     = 100;   // metres above ground around the POI
+        const ORBIT_TIMEOUT = 80_000; // hard cap in ms (safety net)
+        const TRANSIT_ALT_MIN   = 1800;
+        const TRANSIT_SPEED_MIN = 83;   // 83 m/s ≈ 300 km/h
 
         let profileAlt = Math.max(craft.targetAlt, TRANSIT_ALT_MIN);
         let profileSpeed = Math.max(craft.targetSpeed, TRANSIT_SPEED_MIN);
@@ -1512,30 +1515,53 @@
 
         if (target) {
           const dToT = haversine(craft.lat, craft.lon, target.lat, target.lon);
-          // t = 0 when transiting (far), 1 when at orbit entry
-          const t = clamp(1 - (dToT - ORBIT_DIST) / (TRANSIT_START - ORBIT_DIST), 0, 1);
-          const approachAlt = Math.max(140, (viewer.scene.globe.getHeight(
+          const targetGround = viewer.scene.globe.getHeight(
             Cesium.Cartographic.fromDegrees(target.lon, target.lat)
-          ) ?? 0) + 180);
+          ) ?? 0;
+          const approachAlt = targetGround + ORBIT_AGL;
           const transitAlt = Math.max(craft.targetAlt, TRANSIT_ALT_MIN);
           const transitSpeed = Math.max(craft.targetSpeed, TRANSIT_SPEED_MIN);
+          const t = clamp(1 - (dToT - ORBIT_ENTER) / (TRANSIT_START - ORBIT_ENTER), 0, 1);
           profileAlt = lerp(transitAlt, approachAlt, t);
-          profileSpeed = lerp(transitSpeed, 28, t); // 28 m/s ≈ 100 km/h
+          profileSpeed = lerp(transitSpeed, 28, t);
 
-          if (dToT < ORBIT_DIST) {
+          if (dToT < ORBIT_ENTER) {
             orbiting = true;
-            if (!craft.orbitStart || craft.orbitTarget !== target) {
-              craft.orbitStart = now;
+            // Steer toward a point 300 m from the POI, a few degrees
+            // clockwise of the current bearing from the POI.
+            const bearingPoiToCraft = bearingDeg(target.lat, target.lon, craft.lat, craft.lon);
+            if (!craft.orbitTarget || craft.orbitTarget !== target) {
               craft.orbitTarget = target;
+              craft.orbitStart = now;
+              craft.orbitLastBearing = bearingPoiToCraft;
+              craft.orbitAccum = 0; // degrees swept around the POI (clockwise)
             }
-            // Circle clockwise: steer 90° right of the bearing to the POI
-            const toTarget = bearingDeg(craft.lat, craft.lon, target.lat, target.lon);
-            const desired = (toTarget + 90) % 360;
-            const turn = clamp(shortestAngle(desired, craft.heading), -55, 55);
+            // Accumulate clockwise angular progress around the POI
+            let deltaDeg = bearingPoiToCraft - craft.orbitLastBearing;
+            while (deltaDeg >  180) deltaDeg -= 360;
+            while (deltaDeg < -180) deltaDeg += 360;
+            craft.orbitAccum += deltaDeg; // positive = clockwise
+            craft.orbitLastBearing = bearingPoiToCraft;
+
+            // Pick a point a little further around the circle
+            const leadDeg = 25; // how far ahead on the circle to steer
+            const nextAngle = (bearingPoiToCraft + leadDeg + 360) % 360;
+            const leadPt = moveByBearing(target.lat, target.lon, nextAngle, ORBIT_RADIUS);
+            const desiredHeading = bearingDeg(craft.lat, craft.lon, leadPt.lat, leadPt.lon);
+            const turn = clamp(shortestAngle(desiredHeading, craft.heading), -60, 60);
             craft.heading = (craft.heading + turn * dt + 360) % 360;
-            craft.roll = lerp(craft.roll, 28, 2.8 * dt); // visible bank
-            // When orbit time is up, declare the POI reached
-            if (now - craft.orbitStart > ORBIT_SECONDS * 1000) {
+            craft.roll = lerp(craft.roll, clamp(turn * 0.8, -32, 32), 2.8 * dt);
+
+            // Nail the orbit altitude: ground + 100 m
+            profileAlt = approachAlt;
+            profileSpeed = 24; // ~86 km/h — enough for a tight circle
+
+            // Done after a full 360° (either direction) or a timeout
+            const done =
+              craft.orbitAccum >=  340 ||
+              craft.orbitAccum <= -340 ||
+              now - craft.orbitStart > ORBIT_TIMEOUT;
+            if (done) {
               poofAt(target.lon, target.lat);
               if (target.isHome) {
                 waypoints.shift();
@@ -1548,11 +1574,13 @@
               }
               craft.orbitStart = null;
               craft.orbitTarget = null;
+              craft.orbitAccum = 0;
               rebuildRoute();
             }
           } else {
             craft.orbitStart = null;
             craft.orbitTarget = null;
+            craft.orbitAccum = 0;
             const desired = bearingDeg(craft.lat, craft.lon, target.lat, target.lon);
             const turn = clamp(shortestAngle(desired, craft.heading), -32, 32);
             craft.heading = (craft.heading + turn * dt + 360) % 360;
