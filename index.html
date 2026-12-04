@@ -484,6 +484,79 @@
       opacity: 0.6;
     }
 
+    /* ---------- Settings dialog (⚙) ---------- */
+    .settings {
+      position: fixed; inset: 0; z-index: 90;
+      background: rgba(14, 59, 67, 0.55);
+      backdrop-filter: blur(4px);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .settings[hidden] { display: none; }
+    .settings .s-card {
+      background: var(--paper);
+      border: 1.5px solid var(--ink);
+      border-radius: 14px;
+      padding: 22px 26px 20px;
+      width: 420px; max-width: 92%;
+      box-shadow: 0 6px 0 var(--ink), 0 30px 60px -16px rgba(0,0,0,0.45);
+    }
+    .settings h2 {
+      margin: 0 0 4px;
+      font-family: "Fraunces", serif; font-style: italic;
+      font-weight: 500; font-size: 22px; letter-spacing: -0.01em;
+    }
+    .settings .s-tagline {
+      margin: 0 0 16px; font-size: 11px; opacity: 0.65;
+    }
+    .settings label {
+      display: block;
+      font-size: 9px; text-transform: uppercase; letter-spacing: 0.2em;
+      color: var(--ink-soft); font-weight: 500;
+      margin: 12px 0 5px;
+    }
+    .settings label span {
+      text-transform: none; letter-spacing: 0; opacity: 0.6;
+      font-family: "Fraunces", serif; font-style: italic;
+      margin-left: 6px;
+    }
+    .settings input {
+      width: 100%; padding: 8px 10px;
+      border: 1px solid rgba(14, 59, 67, 0.3); border-radius: 8px;
+      font-family: "DM Mono", monospace; font-size: 11px;
+      background: var(--cream); color: var(--ink);
+      outline: none;
+    }
+    .settings input:focus {
+      border-color: var(--rust);
+      box-shadow: 0 0 0 3px rgba(224, 122, 60, 0.2);
+    }
+    .settings .s-row {
+      display: flex; gap: 8px; margin-top: 18px;
+    }
+    .settings button {
+      flex: 1; padding: 9px; border-radius: 9px;
+      font-family: "DM Mono", monospace; font-size: 11px;
+      letter-spacing: 0.1em; text-transform: uppercase; font-weight: 500;
+      cursor: pointer;
+      border: 1.5px solid var(--ink);
+    }
+    .settings button.primary {
+      background: var(--rust); color: var(--paper);
+      box-shadow: 0 3px 0 var(--ink);
+    }
+    .settings button.primary:hover { background: var(--rust-soft); }
+    .settings button.primary:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
+    .settings button.ghost {
+      background: transparent; color: var(--ink);
+      flex: 0 0 110px;
+    }
+    .settings button.ghost:hover { background: rgba(14, 59, 67, 0.06); }
+    .settings .s-tiny {
+      margin-top: 10px; font-size: 10px; opacity: 0.6; text-align: center;
+      min-height: 14px;
+    }
+    .settings .s-tiny.saved { color: #2d7a4f; opacity: 1; }
+
     /* ---------- Setup screen ---------- */
     .setup {
       position: fixed; inset: 0; z-index: 100;
@@ -675,6 +748,25 @@
 
   <div class="toast" id="toast"></div>
 
+  <div class="settings" id="settings" hidden>
+    <div class="s-card">
+      <h2>Settings</h2>
+      <p class="s-tagline">API keys for tile providers. Stored in your browser only.</p>
+
+      <label>Cesium Ion token <span>(satellite · 3D buildings · terrain)</span></label>
+      <input id="setIon" type="text" placeholder="eyJhbGciOi…" autocomplete="off" />
+
+      <label>Google Maps API key <span>(photorealistic 3D tiles — blocked in EEA)</span></label>
+      <input id="setGoogle" type="text" placeholder="AIza…" autocomplete="off" />
+
+      <div class="s-row">
+        <button id="setSave" class="primary">Save &amp; reload</button>
+        <button id="setClose" class="ghost">Close</button>
+      </div>
+      <div class="s-tiny" id="setStatus"></div>
+    </div>
+  </div>
+
   <div class="setup" id="setup">
     <div class="card">
       <h1>Fly<em>over</em>.</h1>
@@ -711,6 +803,6 @@
   <script>
     window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/';
   </script>
-  <script src="./flyover.js?v=2"></script>
+  <script src="./flyover.js?v=3"></script>
 </body>
 </html>

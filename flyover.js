@@ -136,7 +136,41 @@
     setup.classList.add("hidden");
     launch(config);
   });
-  cog.addEventListener("click", () => setup.classList.remove("hidden"));
+  // ------------------------------------------------------------
+  //  Settings dialog (⚙) — quick tile-key editor without the
+  //  whole "clear for takeoff" first-run form.
+  // ------------------------------------------------------------
+  const settingsEl = $("settings");
+  const setIonEl = $("setIon"), setGoogleEl = $("setGoogle");
+  const setSaveBtn = $("setSave"), setCloseBtn = $("setClose");
+  const setStatusEl = $("setStatus");
+
+  function openSettings() {
+    const c = loadConfig();
+    setIonEl.value = c.ionToken || "";
+    setGoogleEl.value = c.apiKey || "";
+    setStatusEl.textContent = "";
+    setStatusEl.classList.remove("saved");
+    settingsEl.hidden = false;
+    setIonEl.focus();
+  }
+  function closeSettings() { settingsEl.hidden = true; }
+
+  cog.addEventListener("click", openSettings);
+  setCloseBtn.addEventListener("click", closeSettings);
+  settingsEl.addEventListener("click", (e) => { if (e.target === settingsEl) closeSettings(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !settingsEl.hidden) closeSettings();
+  });
+  setSaveBtn.addEventListener("click", () => {
+    const c = loadConfig();
+    c.ionToken = setIonEl.value.trim();
+    c.apiKey = setGoogleEl.value.trim();
+    saveConfig(c);
+    setStatusEl.textContent = "Saved. Reloading…";
+    setStatusEl.classList.add("saved");
+    setTimeout(() => location.reload(), 600);
+  });
 
   // Auto-launch if config already there
   if (cfg.homeLat != null && cfg.homeLon != null) {
