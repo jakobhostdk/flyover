@@ -1495,27 +1495,32 @@
       // --- Controls or autopilot ------------------------------
       if (autopilot) {
         const target = waypoints[0];
-        // --- Approach / orbit / cruise profile -----------------
-        // Far  → climb + target cruise speed
-        // Near → descend to ~180 m and slow to ~110 km/h for sightseeing
-        // Over → orbit the waypoint for a few seconds, then pop
-        const APPROACH_DIST = 2500; // start descending within 2.5 km
-        const ORBIT_DIST    = 350;  // start circling within 350 m
+        // --- Transit / approach / orbit profile ----------------
+        // Far  (> 5 km) : push up to ≥ 1800 m and ≥ 83 m/s (300 km/h, jumbo)
+        // Near (0.5 – 5 km): descend smoothly to ~180 m above terrain,
+        //                    slow to ~28 m/s (~100 km/h) for sightseeing
+        // Over (< 0.5 km): tight clockwise orbit, then pop the waypoint
+        const TRANSIT_START = 5000; // full transit profile beyond 5 km
+        const ORBIT_DIST    = 500;  // start circling within 500 m
         const ORBIT_SECONDS = 14;
+        const TRANSIT_ALT_MIN   = 1800; // boost minimum altitude en route
+        const TRANSIT_SPEED_MIN = 83;   // 83 m/s ≈ 300 km/h → jumbo morph
 
-        let profileAlt = craft.targetAlt;
-        let profileSpeed = craft.targetSpeed;
+        let profileAlt = Math.max(craft.targetAlt, TRANSIT_ALT_MIN);
+        let profileSpeed = Math.max(craft.targetSpeed, TRANSIT_SPEED_MIN);
         let orbiting = false;
 
         if (target) {
           const dToT = haversine(craft.lat, craft.lon, target.lat, target.lon);
-          // Smooth blend from cruise profile → approach profile as we close in
-          const t = clamp(1 - (dToT - ORBIT_DIST) / (APPROACH_DIST - ORBIT_DIST), 0, 1);
+          // t = 0 when transiting (far), 1 when at orbit entry
+          const t = clamp(1 - (dToT - ORBIT_DIST) / (TRANSIT_START - ORBIT_DIST), 0, 1);
           const approachAlt = Math.max(140, (viewer.scene.globe.getHeight(
             Cesium.Cartographic.fromDegrees(target.lon, target.lat)
           ) ?? 0) + 180);
-          profileAlt = lerp(craft.targetAlt, approachAlt, t);
-          profileSpeed = lerp(craft.targetSpeed, 30, t); // 30 m/s ≈ 108 km/h
+          const transitAlt = Math.max(craft.targetAlt, TRANSIT_ALT_MIN);
+          const transitSpeed = Math.max(craft.targetSpeed, TRANSIT_SPEED_MIN);
+          profileAlt = lerp(transitAlt, approachAlt, t);
+          profileSpeed = lerp(transitSpeed, 28, t); // 28 m/s ≈ 100 km/h
 
           if (dToT < ORBIT_DIST) {
             orbiting = true;
