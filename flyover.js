@@ -921,6 +921,29 @@
     rebuildMiniWaypoints();
     routeChangeHandlers.push(rebuildMiniWaypoints);
 
+    // Delete-waypoint buttons in the course list (delegated, since
+    // the list innerHTML is rebuilt each frame by refreshHud).
+    wpListEl.addEventListener("click", (e) => {
+      const btn = e.target.closest("button.del");
+      if (!btn) return;
+      const idx = parseInt(btn.dataset.i, 10);
+      if (isNaN(idx) || idx < 0 || idx >= waypoints.length) return;
+      const w = waypoints[idx];
+      waypoints.splice(idx, 1);
+      if (w && w.isHome && homeEntity) {
+        viewer.entities.remove(homeEntity);
+        homeEntity = null;
+      }
+      // Reset orbit state if we just removed the active target
+      if (idx === 0) {
+        craft.orbitStart = null;
+        craft.orbitTarget = null;
+        craft.orbitAccum = 0;
+      }
+      rebuildRoute();
+      toast("Waypoint removed.", w ? w.name : "");
+    });
+
     // Throttled minimap update — Leaflet is cheap but no need for 60 fps
     let lastMiniUpdate = 0;
     function updateMinimap(now) {
@@ -1348,10 +1371,12 @@
           const dist = d > 1000
             ? (d / 1000).toFixed(1) + " km"
             : Math.round(d) + " m";
+          const name = (w.name || "").replace(/</g, "&lt;");
           return `<li class="${w.isHome ? "home" : ""} ${i === 0 ? "active" : ""}">
             <span class="pin"></span>
-            <span class="name">${w.name}</span>
+            <span class="name">${name}</span>
             <span class="dist">${dist}</span>
+            <button class="del" data-i="${i}" title="Remove waypoint">×</button>
           </li>`;
         })
         .join("");
