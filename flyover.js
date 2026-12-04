@@ -921,8 +921,19 @@
     rebuildMiniWaypoints();
     routeChangeHandlers.push(rebuildMiniWaypoints);
 
-    // Delete-waypoint buttons in the course list (delegated, since
-    // the list innerHTML is rebuilt each frame by refreshHud).
+    // "Clear all" removes every stop in one go.
+    $("clearAll").addEventListener("click", () => {
+      if (!waypoints.length) return;
+      waypoints.length = 0;
+      if (homeEntity) { viewer.entities.remove(homeEntity); homeEntity = null; }
+      craft.orbitStart = null;
+      craft.orbitTarget = null;
+      craft.orbitAccum = 0;
+      rebuildRoute();
+      toast("Course cleared.", "free flight");
+    });
+
+    // Delete-waypoint buttons in the course list (delegated).
     $("wpList").addEventListener("click", (e) => {
       const btn = e.target.closest("button.del");
       if (!btn) return;
@@ -1317,6 +1328,7 @@
 
     // -- HUD elements ------------------------------------------
     const altEl = $("alt"), spdEl = $("spd"), hdgEl = $("hdg");
+    let lastWpSig = "__init__";
     const altTargetEl = $("altTarget"), spdTargetEl = $("spdTarget");
     const nxtEl = $("nxt"), nxtDistEl = $("nxtDist");
     const thrEl = $("thr"), thrLabel = $("thrLabel");
@@ -1365,21 +1377,40 @@
       thrLabel.textContent = craft.speed > 78 ? "BOOST" : craft.speed < 30 ? "IDLE" : "CRUISE";
 
       wpCountEl.textContent = waypoints.length + (waypoints.length === 1 ? " pt" : " pts");
-      wpListEl.innerHTML = waypoints
-        .map((w, i) => {
-          const d = haversine(craft.lat, craft.lon, w.lat, w.lon);
-          const dist = d > 1000
-            ? (d / 1000).toFixed(1) + " km"
-            : Math.round(d) + " m";
-          const name = (w.name || "").replace(/</g, "&lt;");
-          return `<li class="${w.isHome ? "home" : ""} ${i === 0 ? "active" : ""}">
-            <span class="pin"></span>
-            <span class="name">${name}</span>
-            <span class="dist">${dist}</span>
-            <button class="del" data-i="${i}" title="Remove waypoint">×</button>
-          </li>`;
-        })
-        .join("");
+      // Rebuild the <li> DOM only when the waypoint list identity
+      // changes — otherwise a click on a × is destroyed by the next
+      // frame's innerHTML wipe. Distances tick in place.
+      const sig = waypoints.map((w) => w.name + "@" + w.lat + "," + w.lon).join("|");
+      if (sig !== lastWpSig) {
+        lastWpSig = sig;
+        wpListEl.innerHTML = waypoints
+          .map((w, i) => {
+            const name = (w.name || "").replace(/</g, "&lt;");
+            return `<li class="${w.isHome ? "home" : ""} ${i === 0 ? "active" : ""}" data-i="${i}">
+              <span class="pin"></span>
+              <span class="name">${name}</span>
+              <span class="dist"></span>
+              <button class="del" data-i="${i}" title="Remove waypoint">×</button>
+            </li>`;
+          })
+          .join("");
+      } else {
+        // Keep the "active" marker on the current target in sync even
+        // after shift() without a full rebuild.
+        Array.from(wpListEl.children).forEach((li, i) => {
+          li.classList.toggle("active", i === 0);
+        });
+      }
+      // Update just the distance text in each existing row.
+      Array.from(wpListEl.children).forEach((li, i) => {
+        const w = waypoints[i]; if (!w) return;
+        const d = haversine(craft.lat, craft.lon, w.lat, w.lon);
+        const distTxt = d > 1000
+          ? (d / 1000).toFixed(1) + " km"
+          : Math.round(d) + " m";
+        const distEl = li.querySelector(".dist");
+        if (distEl && distEl.textContent !== distTxt) distEl.textContent = distTxt;
+      });
     }
 
     // -- Mode detection ----------------------------------------

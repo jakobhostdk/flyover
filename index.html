@@ -239,6 +239,19 @@
     }
     .waypoints .warp.poi { margin-top: 5px; }
     .waypoints .warp.poi::placeholder { font-style: italic; opacity: 0.6; }
+    .waypoints .clearall {
+      margin-top: 5px; width: 100%;
+      background: transparent; border: 1px dashed rgba(199, 76, 76, 0.5); color: #c74c4c;
+      padding: 5px; border-radius: 7px;
+      font-family: "DM Mono", monospace; font-size: 9px;
+      text-transform: uppercase; letter-spacing: 0.12em;
+      cursor: pointer; opacity: 0.75;
+      transition: background 0.15s, opacity 0.15s;
+    }
+    .waypoints .clearall:hover {
+      background: rgba(199, 76, 76, 0.1); opacity: 1;
+      border-style: solid;
+    }
 
     /* ---------- Minimap (below the compass) ---------- */
     .minimap {
@@ -724,6 +737,7 @@
       <button class="add" id="addWp">+ Drop a waypoint</button>
       <input class="warp" id="warp" type="text" placeholder="warp to address…" autocomplete="off" />
       <input class="warp poi" id="poi" type="text" placeholder="road trip: unesco within 100km" autocomplete="off" title="Try: unesco · castle · church · museum · lighthouse · ruins · waterfall · viewpoint · mountain · windmill (+ 'within Nkm')" />
+      <button class="clearall" id="clearAll" title="Clear every waypoint">✕ clear all</button>
     </div>
 
     <div id="minimap" class="minimap"></div>
@@ -844,6 +858,6 @@
   <script>
     window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/';
   </script>
-  <script src="./flyover.js?v=23"></script>
+  <script src="./flyover.js?v=24"></script>
 </body>
 </html>
