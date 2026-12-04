@@ -1101,48 +1101,60 @@
       return key ? { key, filters: POI_TYPES[key], radiusM: radiusKm * 1000 } : null;
     }
 
+    // The main overpass-api.de has the full planet DB; the regional
+    // mirrors (osm.ch, kumi, …) often serve local-only data and
+    // silently return 0 elements for queries outside their region.
+    // So prefer the main server and retry it once after a short
+    // delay if we hit a 502 ("All query workers are busy").
     const OVERPASS_MIRRORS = [
-      "https://overpass.osm.ch/api/interpreter",          // reliable Swiss mirror w/ CORS
       "https://overpass-api.de/api/interpreter",
-      "https://overpass.kumi.systems/api/interpreter",    // sometimes answers XHTML interstitial
       "https://z.overpass-api.de/api/interpreter",
       "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+      "https://overpass.kumi.systems/api/interpreter",
+      "https://overpass.osm.ch/api/interpreter",
     ];
+    const OVERPASS_RETRY_DELAY_MS = 1500;
+
+    async function overpassOne(url, query) {
+      const ctrl = new AbortController();
+      const to = setTimeout(() => ctrl.abort(), 25_000);
+      try {
+        const r = await fetch(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Accept": "application/json",
+          },
+          body: "data=" + encodeURIComponent(query),
+          signal: ctrl.signal,
+        });
+        const host = new URL(url).host;
+        if (!r.ok) return { err: new Error(`${host} → ${r.status}`), status: r.status };
+        const ct = r.headers.get("content-type") || "";
+        const text = await r.text();
+        if (!ct.includes("json") || text.trim().startsWith("<"))
+          return { err: new Error(`${host} returned non-JSON`) };
+        try { return { data: JSON.parse(text) }; }
+        catch (e) { return { err: new Error(`${host} JSON parse: ${e.message}`) }; }
+      } catch (e) {
+        return { err: e };
+      } finally {
+        clearTimeout(to);
+      }
+    }
 
     async function overpassPOST(query) {
-      // Race through the mirrors with a per-request timeout.
-      // kumi.systems sometimes answers 200 with an XHTML interstitial,
-      // so we also require a JSON content-type AND a parseable body.
       let lastErr;
       for (const url of OVERPASS_MIRRORS) {
-        const ctrl = new AbortController();
-        const to = setTimeout(() => ctrl.abort(), 20_000);
-        try {
-          const r = await fetch(url, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/x-www-form-urlencoded",
-              "Accept": "application/json",
-            },
-            body: "data=" + encodeURIComponent(query),
-            signal: ctrl.signal,
-          });
-          clearTimeout(to);
-          const host = new URL(url).host;
-          if (!r.ok) { lastErr = new Error(`${host} → ${r.status}`); continue; }
-          const ct = r.headers.get("content-type") || "";
-          const text = await r.text();
-          if (!ct.includes("json") || text.trim().startsWith("<")) {
-            lastErr = new Error(`${host} returned non-JSON`);
-            continue;
-          }
-          try { return JSON.parse(text); }
-          catch (e) { lastErr = new Error(`${host} JSON parse: ${e.message}`); continue; }
-        } catch (e) {
-          lastErr = e;
-        } finally {
-          clearTimeout(to);
+        let res = await overpassOne(url, query);
+        // One quick retry on the main server after a brief back-off,
+        // because its 502 is often just the queue being momentarily full.
+        if (res.err && res.status === 502 && url === OVERPASS_MIRRORS[0]) {
+          await new Promise(r => setTimeout(r, OVERPASS_RETRY_DELAY_MS));
+          res = await overpassOne(url, query);
         }
+        if (res.data) return res.data;
+        lastErr = res.err;
       }
       throw lastErr || new Error("all Overpass mirrors unreachable");
     }
