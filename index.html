@@ -223,6 +223,8 @@
       border-color: #c74c4c;
       box-shadow: 0 0 0 3px rgba(199, 76, 76, 0.18);
     }
+    .waypoints .warp.poi { margin-top: 5px; }
+    .waypoints .warp.poi::placeholder { font-style: italic; opacity: 0.6; }
 
     /* ---------- Minimap (below the compass) ---------- */
     .minimap {
@@ -707,6 +709,7 @@
       <ul id="wpList"></ul>
       <button class="add" id="addWp">+ Drop a waypoint</button>
       <input class="warp" id="warp" type="text" placeholder="warp to address…" autocomplete="off" />
+      <input class="warp poi" id="poi" type="text" placeholder="road trip: unesco within 100km" autocomplete="off" title="Try: unesco · castle · church · museum · lighthouse · ruins · waterfall · viewpoint · mountain · windmill (+ 'within Nkm')" />
     </div>
 
     <div id="minimap" class="minimap"></div>
@@ -827,6 +830,6 @@
   <script>
     window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/';
   </script>
-  <script src="./flyover.js?v=7"></script>
+  <script src="./flyover.js?v=8"></script>
 </body>
 </html>

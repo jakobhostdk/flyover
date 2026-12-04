@@ -1075,6 +1075,115 @@
       }
     });
 
+    // -- POI search: "unesco within 100km" → waypoint road trip
+    const POI_TYPES = {
+      unesco:     '["heritage:operator"~"whc",i]',
+      heritage:   '["heritage"]',
+      castle:     '["historic"="castle"]',
+      church:     '["amenity"="place_of_worship"]',
+      museum:     '["tourism"="museum"]',
+      lighthouse: '["man_made"="lighthouse"]',
+      ruins:      '["historic"~"ruins|archaeological_site"]',
+      waterfall:  '["waterway"="waterfall"]',
+      viewpoint:  '["tourism"="viewpoint"]',
+      mountain:   '["natural"="peak"]',
+      windmill:   '["man_made"="windmill"]',
+      monument:   '["historic"~"monument|memorial"]',
+    };
+
+    function parsePoiQuery(q) {
+      const lower = q.toLowerCase();
+      const radiusMatch = lower.match(/(\d+)\s*k?m/);
+      const radiusKm = radiusMatch ? Math.max(5, Math.min(500, parseInt(radiusMatch[1]))) : 100;
+      // pick the first keyword that appears in the query
+      const key = Object.keys(POI_TYPES).find((k) => lower.includes(k));
+      return key ? { key, filter: POI_TYPES[key], radiusM: radiusKm * 1000 } : null;
+    }
+
+    async function searchPOIs(key, filter, radiusM) {
+      const q =
+        `[out:json][timeout:30];` +
+        `(` +
+          `node${filter}(around:${radiusM},${craft.lat},${craft.lon});` +
+          `way${filter}(around:${radiusM},${craft.lat},${craft.lon});` +
+          `relation${filter}(around:${radiusM},${craft.lat},${craft.lon});` +
+        `);out center 80;`;
+      const url = "https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(q);
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(`overpass ${r.status}`);
+      const data = await r.json();
+      const seen = new Set();
+      const pois = [];
+      for (const e of (data.elements || [])) {
+        const lat = e.lat ?? (e.center && e.center.lat);
+        const lon = e.lon ?? (e.center && e.center.lon);
+        if (lat == null || lon == null) continue;
+        const name = (e.tags && (e.tags.name || e.tags["name:en"])) || key;
+        const dedupe = name + "@" + lat.toFixed(3) + "," + lon.toFixed(3);
+        if (seen.has(dedupe)) continue;
+        seen.add(dedupe);
+        pois.push({ lat, lon, name });
+      }
+      return pois;
+    }
+
+    // Nearest-neighbor tour from current position
+    function orderNearestFirst(fromLat, fromLon, pois) {
+      const remaining = pois.slice();
+      const ordered = [];
+      let cLat = fromLat, cLon = fromLon;
+      while (remaining.length) {
+        let bestI = 0, bestD = Infinity;
+        for (let i = 0; i < remaining.length; i++) {
+          const d = haversine(cLat, cLon, remaining[i].lat, remaining[i].lon);
+          if (d < bestD) { bestD = d; bestI = i; }
+        }
+        const next = remaining.splice(bestI, 1)[0];
+        ordered.push(next);
+        cLat = next.lat; cLon = next.lon;
+      }
+      return ordered;
+    }
+
+    const poiEl = $("poi");
+    poiEl.addEventListener("keydown", async (e) => {
+      if (e.key !== "Enter") return;
+      const q = poiEl.value.trim();
+      if (!q) return;
+      const parsed = parsePoiQuery(q);
+      if (!parsed) {
+        poiEl.classList.add("error");
+        toast("Unknown POI type.", "try: " + Object.keys(POI_TYPES).slice(0, 4).join(", ") + "…");
+        setTimeout(() => poiEl.classList.remove("error"), 1500);
+        return;
+      }
+      poiEl.classList.remove("error");
+      poiEl.classList.add("loading");
+      try {
+        const pois = await searchPOIs(parsed.key, parsed.filter, parsed.radiusM);
+        if (!pois.length) {
+          toast("No " + parsed.key + " nearby.", "try a bigger radius");
+          return;
+        }
+        const ordered = orderNearestFirst(craft.lat, craft.lon, pois);
+        const keptHome = parentsEnabled && waypoints.find((w) => w.isHome);
+        waypoints.length = 0;
+        ordered.forEach((p) => waypoints.push(p));
+        if (keptHome) waypoints.push(home);
+        rebuildRoute();
+        toast(
+          `${pois.length} ${parsed.key}${pois.length === 1 ? "" : "s"} queued`,
+          `road trip within ${parsed.radiusM / 1000} km`
+        );
+      } catch (err) {
+        poiEl.classList.add("error");
+        toast("POI search failed", String(err.message || err));
+        setTimeout(() => poiEl.classList.remove("error"), 1500);
+      } finally {
+        poiEl.classList.remove("loading");
+      }
+    });
+
     // -- Click-to-drop waypoint --------------------------------
     let arming = false;
     const addBtn = $("addWp");
