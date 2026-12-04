@@ -1470,22 +1470,79 @@
       // --- Controls or autopilot ------------------------------
       if (autopilot) {
         const target = waypoints[0];
+        // --- Approach / orbit / cruise profile -----------------
+        // Far  → climb + target cruise speed
+        // Near → descend to ~180 m and slow to ~110 km/h for sightseeing
+        // Over → orbit the waypoint for a few seconds, then pop
+        const APPROACH_DIST = 2500; // start descending within 2.5 km
+        const ORBIT_DIST    = 350;  // start circling within 350 m
+        const ORBIT_SECONDS = 14;
+
+        let profileAlt = craft.targetAlt;
+        let profileSpeed = craft.targetSpeed;
+        let orbiting = false;
+
         if (target) {
-          const desired = bearingDeg(craft.lat, craft.lon, target.lat, target.lon);
-          const turn = clamp(shortestAngle(desired, craft.heading), -32, 32);
-          craft.heading = (craft.heading + turn * dt + 360) % 360;
-          craft.roll = lerp(craft.roll, clamp(turn, -22, 22), 2.6 * dt);
+          const dToT = haversine(craft.lat, craft.lon, target.lat, target.lon);
+          // Smooth blend from cruise profile → approach profile as we close in
+          const t = clamp(1 - (dToT - ORBIT_DIST) / (APPROACH_DIST - ORBIT_DIST), 0, 1);
+          const approachAlt = Math.max(140, (viewer.scene.globe.getHeight(
+            Cesium.Cartographic.fromDegrees(target.lon, target.lat)
+          ) ?? 0) + 180);
+          profileAlt = lerp(craft.targetAlt, approachAlt, t);
+          profileSpeed = lerp(craft.targetSpeed, 30, t); // 30 m/s ≈ 108 km/h
+
+          if (dToT < ORBIT_DIST) {
+            orbiting = true;
+            if (!craft.orbitStart || craft.orbitTarget !== target) {
+              craft.orbitStart = now;
+              craft.orbitTarget = target;
+            }
+            // Circle clockwise: steer 90° right of the bearing to the POI
+            const toTarget = bearingDeg(craft.lat, craft.lon, target.lat, target.lon);
+            const desired = (toTarget + 90) % 360;
+            const turn = clamp(shortestAngle(desired, craft.heading), -55, 55);
+            craft.heading = (craft.heading + turn * dt + 360) % 360;
+            craft.roll = lerp(craft.roll, 28, 2.8 * dt); // visible bank
+            // When orbit time is up, declare the POI reached
+            if (now - craft.orbitStart > ORBIT_SECONDS * 1000) {
+              poofAt(target.lon, target.lat);
+              if (target.isHome) {
+                waypoints.shift();
+                if (homeEntity) { viewer.entities.remove(homeEntity); homeEntity = null; }
+                toast("Hug delivered.", "free flight");
+              } else {
+                waypoints.shift();
+                if (!parentsEnabled) wanderNext();
+                else toast("Waypoint reached.", "on to the next");
+              }
+              craft.orbitStart = null;
+              craft.orbitTarget = null;
+              rebuildRoute();
+            }
+          } else {
+            craft.orbitStart = null;
+            craft.orbitTarget = null;
+            const desired = bearingDeg(craft.lat, craft.lon, target.lat, target.lon);
+            const turn = clamp(shortestAngle(desired, craft.heading), -32, 32);
+            craft.heading = (craft.heading + turn * dt + 360) % 360;
+            craft.roll = lerp(craft.roll, clamp(turn, -22, 22), 2.6 * dt);
+          }
         } else {
           craft.roll = lerp(craft.roll, 0, 2 * dt);
         }
-        // Easy altitude keeping
+
         if (craft.mode === "plane") {
-          const altErr = craft.targetAlt - craft.alt;
-          craft.pitch = lerp(craft.pitch, clamp(altErr * 0.02, -8, 10), 1.6 * dt);
+          const altErr = profileAlt - craft.alt;
+          craft.pitch = lerp(craft.pitch, clamp(altErr * 0.02, -10, 12), 1.6 * dt);
         } else {
           craft.pitch = lerp(craft.pitch, 0, 2 * dt);
         }
-        craft.speed = lerp(craft.speed, cruiseFor(craft.mode), 0.7 * dt);
+        craft.speed = lerp(
+          craft.speed,
+          craft.mode === "plane" ? profileSpeed : cruiseFor(craft.mode),
+          0.7 * dt
+        );
       } else {
         let turnRate = 0, pitchRate = 0;
         const sharpness = craft.mode === "car" ? 1.5 : craft.mode === "ship" ? 0.7 : 1.0;
@@ -1570,9 +1627,11 @@
         craft.alt += Math.sin(now / 90) * 0.015;
       }
 
-      // --- Reach waypoint -------------------------------------
+      // --- Reach waypoint (manual pilot path) -----------------
+      // Autopilot handles waypoint completion via the orbit timer,
+      // so skip this proximity trigger when the orbit is active.
       const target = waypoints[0];
-      if (target) {
+      if (target && !craft.orbitTarget) {
         const d = haversine(craft.lat, craft.lon, target.lat, target.lon);
         if (d < 90) {
           poofAt(target.lon, target.lat);
