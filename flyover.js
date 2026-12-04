@@ -880,7 +880,7 @@
       boxZoom: false,
       touchZoom: false,
       tap: false,
-    }).setView([craft.lat, craft.lon], 14);
+    }).setView([craft.lat, craft.lon], 4); // continental view — see where we are
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 18,
       crossOrigin: true,
@@ -1048,7 +1048,7 @@
       craft.speed = 55;
       craft.pitch = 0;
       craft.roll = 0;
-      mini.setView([lat, lon], 14, { animate: false });
+      mini.setView([lat, lon], 4, { animate: false });
       // Force a byskilt refresh for the new place
       lastReverseAt = 0;
       lastReverseLat = null;
