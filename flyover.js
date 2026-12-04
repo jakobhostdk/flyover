@@ -1501,7 +1501,8 @@
         //                    slow to ~28 m/s (~100 km/h) for sightseeing
         // Over (< 0.9 km): hold a 300 m-radius circle at 100 m AGL
         //                  until a full 360° lap is complete, then pop
-        const TRANSIT_START = 5000;
+        const TRANSIT_START = 18000; // begin descending ~18 km out so we
+                                     // actually reach 100 m AGL before orbit
         const ORBIT_ENTER   = 900;   // start the circular approach within 900 m
         const ORBIT_RADIUS  = 300;   // metres from the POI
         const ORBIT_AGL     = 100;   // metres above ground around the POI
@@ -1525,7 +1526,11 @@
           profileAlt = lerp(transitAlt, approachAlt, t);
           profileSpeed = lerp(transitSpeed, 28, t);
 
-          if (dToT < ORBIT_ENTER) {
+          // Only commit to the circle once we're both close AND low —
+          // otherwise we'd sweep 360° at 3000 m. If we're still high,
+          // keep straight approaching while descending.
+          const altErr = Math.abs(craft.alt - approachAlt);
+          if (dToT < ORBIT_ENTER && altErr < 300) {
             orbiting = true;
             // Steer toward a point 300 m from the POI, a few degrees
             // clockwise of the current bearing from the POI.
@@ -1592,7 +1597,9 @@
 
         if (craft.mode === "plane") {
           const altErr = profileAlt - craft.alt;
-          craft.pitch = lerp(craft.pitch, clamp(altErr * 0.02, -10, 12), 1.6 * dt);
+          // Allow steeper descent (up to -25°) so a 4 km drop over ~15 km
+          // is physically achievable; climb capped more gently.
+          craft.pitch = lerp(craft.pitch, clamp(altErr * 0.02, -25, 12), 1.6 * dt);
         } else {
           craft.pitch = lerp(craft.pitch, 0, 2 * dt);
         }
