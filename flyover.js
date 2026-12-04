@@ -1505,7 +1505,7 @@
                                      // actually reach 100 m AGL before orbit
         const ORBIT_ENTER   = 900;   // start the circular approach within 900 m
         const ORBIT_RADIUS  = 300;   // metres from the POI
-        const ORBIT_AGL     = 100;   // metres above ground around the POI
+        const ORBIT_AGL     = 60;    // metres above ground around the POI
         const ORBIT_TIMEOUT = 80_000; // hard cap in ms (safety net)
         const TRANSIT_ALT_MIN   = 4000; // cruising-airliner altitude
         const TRANSIT_SPEED_MIN = 280;  // 280 m/s ≈ 1008 km/h → jet morph
@@ -1597,7 +1597,7 @@
           if (!craft.freeNext || now > craft.freeNext) {
             craft.freeNext = now + (20_000 + Math.random() * 20_000);
             craft.freeSpeed = (50 + Math.random() * 350) / 3.6; // 50-400 km/h → m/s
-            craft.freeAlt = 200 + Math.random() * 2800;          // 200-3000 m
+            craft.freeAlt = 80 + Math.random() * 520;             // 80-600 m
             craft.freeTurn = (Math.random() - 0.5) * 18;          // ±9 °/sec
             toast("Free flight.", `${Math.round(craft.freeSpeed * 3.6)} km/h · ${Math.round(craft.freeAlt)} m`);
           }
