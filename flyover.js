@@ -149,6 +149,7 @@
     const c = loadConfig();
     setIonEl.value = c.ionToken || "";
     setGoogleEl.value = c.apiKey || "";
+    $("setParents").checked = c.parents !== false; // default true
     setStatusEl.textContent = "";
     setStatusEl.classList.remove("saved");
     settingsEl.hidden = false;
@@ -166,6 +167,7 @@
     const c = loadConfig();
     c.ionToken = setIonEl.value.trim();
     c.apiKey = setGoogleEl.value.trim();
+    c.parents = $("setParents").checked;
     saveConfig(c);
     setStatusEl.textContent = "Saved. Reloading…";
     setStatusEl.classList.add("saved");
@@ -592,13 +594,14 @@
     }
 
     // -- Home & waypoints --------------------------------------
+    const parentsEnabled = config.parents !== false;
     const home = {
       lon: config.homeLon,
       lat: config.homeLat,
       name: "Mum & Dad",
       isHome: true,
     };
-    const waypoints = [home]; // first item is always the current target; home is pinned to the end
+    const waypoints = parentsEnabled ? [home] : [];
 
     // -- Craft state -------------------------------------------
     const craft = {
@@ -671,8 +674,8 @@
     const routeChangeHandlers = []; // minimap and other subscribers
 
     function rebuildRoute() {
-      // Home pin (built once)
-      if (!homeEntity) {
+      // Home pin (built once, only when Mum & Dad are enabled)
+      if (parentsEnabled && !homeEntity) {
         homeEntity = viewer.entities.add({
           position: Cesium.Cartesian3.fromDegrees(home.lon, home.lat, 0),
           billboard: {
@@ -955,6 +958,56 @@
       byskiltHideTimer = setTimeout(() => byskiltEl.classList.remove("show"), 3200);
     }
 
+    // -- Wander mode: when Mum & Dad are off, random-cruise to
+    //    nearby real towns using Overpass. Kicks in whenever
+    //    the waypoint list goes empty.
+    let wanderBusy = false;
+    let wanderNextAt = 0;
+    async function fetchNearbyTowns(lat, lon, radiusM = 30000) {
+      const q =
+        `[out:json][timeout:15];` +
+        `(node["place"~"city|town|village"](around:${radiusM},${lat},${lon}););` +
+        `out body 60;`;
+      const url = "https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(q);
+      const r = await fetch(url);
+      if (!r.ok) return [];
+      const data = await r.json();
+      return (data.elements || [])
+        .map((e) => ({ lat: e.lat, lon: e.lon, name: e.tags && e.tags.name }))
+        .filter((t) => t.lat != null && t.name);
+    }
+    async function wanderNext() {
+      if (wanderBusy) return;
+      wanderBusy = true;
+      try {
+        let towns = await fetchNearbyTowns(craft.lat, craft.lon, 30000);
+        if (!towns.length) towns = await fetchNearbyTowns(craft.lat, craft.lon, 80000);
+        let pick;
+        if (towns.length) {
+          // Prefer somewhere ≥ 4 km away so we have a flight, not a hop
+          const far = towns.filter((t) => haversine(craft.lat, craft.lon, t.lat, t.lon) > 4000);
+          const pool = far.length ? far : towns;
+          pick = pool[Math.floor(Math.random() * pool.length)];
+        } else {
+          // No OSM data nearby — fall back to a random bearing over empty terrain
+          const bearing = Math.random() * 360;
+          const dest = moveByBearing(craft.lat, craft.lon, bearing, 25000);
+          pick = { lat: dest.lat, lon: dest.lon, name: "the horizon" };
+        }
+        waypoints.push(pick);
+        rebuildRoute();
+        toast("Cruising to", pick.name);
+      } catch (e) {
+        console.warn("wander failed", e);
+      } finally {
+        wanderBusy = false;
+        wanderNextAt = performance.now() + 3000; // small cool-down
+      }
+    }
+
+    // Kick off the first wander one tick after launch if parents off
+    if (!parentsEnabled) setTimeout(wanderNext, 400);
+
     // -- Warp to address (Nominatim) ---------------------------
     const warpEl = $("warp");
     async function geocode(query) {
@@ -1173,6 +1226,10 @@
     ];
 
     function updateParentsOverlay() {
+      if (!parentsEnabled) {
+        parentsEl.classList.remove("show");
+        return;
+      }
       const d = haversine(craft.lat, craft.lon, home.lat, home.lon);
       const show = d < GREET_DIST_M && craft.alt < GREET_ALT_M;
       if (!show) {
@@ -1360,8 +1417,6 @@
         if (d < 90) {
           poofAt(target.lon, target.lat);
           if (target.isHome) {
-            // Greeting delivered — hide the house pin and let the
-            // plane drift on into free flight.
             waypoints.shift();
             if (homeEntity) {
               viewer.entities.remove(homeEntity);
@@ -1372,9 +1427,16 @@
           } else {
             waypoints.shift();
             rebuildRoute();
-            toast("Waypoint reached.", "on to the next");
+            if (!parentsEnabled) {
+              wanderNext(); // instantly line up the next town
+            } else {
+              toast("Waypoint reached.", "on to the next");
+            }
           }
         }
+      } else if (!parentsEnabled && now > wanderNextAt) {
+        // Empty list in wander mode — line up another destination
+        wanderNext();
       }
 
       // --- Camera chase: sit just behind the tail, nearly level,

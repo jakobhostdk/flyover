@@ -556,6 +556,24 @@
       min-height: 14px;
     }
     .settings .s-tiny.saved { color: #2d7a4f; opacity: 1; }
+    .settings .row-check {
+      display: flex; align-items: center; gap: 10px;
+      margin-top: 18px;
+      font-size: 12px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .settings .row-check input {
+      width: 18px; height: 18px; margin: 0;
+      accent-color: var(--rust);
+      cursor: pointer;
+    }
+    .settings .row-check strong { font-family: "Fraunces", serif; font-style: italic; font-weight: 500; color: var(--rust); }
+    .settings .s-hint {
+      margin-top: 5px; margin-left: 28px;
+      font-size: 10px; opacity: 0.55;
+      font-family: "Fraunces", serif; font-style: italic;
+    }
 
     /* ---------- Setup screen ---------- */
     .setup {
@@ -759,6 +777,12 @@
       <label>Google Maps API key <span>(photorealistic 3D tiles — blocked in EEA)</span></label>
       <input id="setGoogle" type="text" placeholder="AIza…" autocomplete="off" />
 
+      <label class="row-check" for="setParents">
+        <input type="checkbox" id="setParents" />
+        <span>Wave at <strong>Mum &amp; Dad</strong> when flying over home</span>
+      </label>
+      <div class="s-hint">If off, the plane wanders between nearby towns.</div>
+
       <div class="s-row">
         <button id="setSave" class="primary">Save &amp; reload</button>
         <button id="setClose" class="ghost">Close</button>
@@ -803,6 +827,6 @@
   <script>
     window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/';
   </script>
-  <script src="./flyover.js?v=4"></script>
+  <script src="./flyover.js?v=5"></script>
 </body>
 </html>
