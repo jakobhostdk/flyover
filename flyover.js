@@ -775,6 +775,52 @@
       mini.panTo([craft.lat, craft.lon], { animate: false, noMoveStart: true });
     }
 
+    // -- Byskilt: pop up the town name when we enter a new one -
+    const byskiltEl = $("byskilt");
+    const byskiltNameEl = $("byskiltName");
+    let lastReverseAt = 0;
+    let lastReverseLat = null, lastReverseLon = null;
+    let lastKnownTown = null;
+    let byskiltHideTimer = 0;
+
+    function pickTown(addr) {
+      if (!addr) return null;
+      return addr.city || addr.town || addr.village || addr.hamlet ||
+             addr.suburb || addr.borough || addr.municipality ||
+             addr.county || null;
+    }
+
+    async function maybeReverseGeocode() {
+      const now = performance.now();
+      if (now - lastReverseAt < 2500) return;
+      // Only re-query if we've moved at least ~400 m
+      if (lastReverseLat != null &&
+          haversine(craft.lat, craft.lon, lastReverseLat, lastReverseLon) < 400) {
+        return;
+      }
+      lastReverseAt = now;
+      lastReverseLat = craft.lat;
+      lastReverseLon = craft.lon;
+      try {
+        const url = `https://nominatim.openstreetmap.org/reverse?format=json&zoom=12&lat=${craft.lat}&lon=${craft.lon}`;
+        const r = await fetch(url, { headers: { "Accept-Language": "da,en" } });
+        if (!r.ok) return;
+        const data = await r.json();
+        const town = pickTown(data.address);
+        if (town && town !== lastKnownTown) {
+          lastKnownTown = town;
+          showByskilt(town);
+        }
+      } catch { /* swallow — this is a cosmetic lookup */ }
+    }
+
+    function showByskilt(name) {
+      byskiltNameEl.textContent = name;
+      byskiltEl.classList.add("show");
+      clearTimeout(byskiltHideTimer);
+      byskiltHideTimer = setTimeout(() => byskiltEl.classList.remove("show"), 3200);
+    }
+
     // -- Warp to address (Nominatim) ---------------------------
     const warpEl = $("warp");
     async function geocode(query) {
@@ -797,6 +843,10 @@
       craft.pitch = 0;
       craft.roll = 0;
       mini.setView([lat, lon], 14, { animate: false });
+      // Force a byskilt refresh for the new place
+      lastReverseAt = 0;
+      lastReverseLat = null;
+      lastKnownTown = null;
     }
     warpEl.addEventListener("keydown", async (e) => {
       if (e.key !== "Enter") return;
@@ -1195,6 +1245,7 @@
       // --- HUD + overlays -------------------------------------
       updateParentsOverlay();
       updateMinimap(now);
+      maybeReverseGeocode();
       refreshHud();
     });
 
