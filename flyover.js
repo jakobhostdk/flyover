@@ -1592,7 +1592,19 @@
             craft.roll = lerp(craft.roll, clamp(turn, -22, 22), 2.6 * dt);
           }
         } else {
-          craft.roll = lerp(craft.roll, 0, 2 * dt);
+          // Free flight — wander. Pick a new random speed / altitude /
+          // turn-rate every 20-40 s so the plane roams without input.
+          if (!craft.freeNext || now > craft.freeNext) {
+            craft.freeNext = now + (20_000 + Math.random() * 20_000);
+            craft.freeSpeed = (50 + Math.random() * 350) / 3.6; // 50-400 km/h → m/s
+            craft.freeAlt = 200 + Math.random() * 2800;          // 200-3000 m
+            craft.freeTurn = (Math.random() - 0.5) * 18;          // ±9 °/sec
+            toast("Free flight.", `${Math.round(craft.freeSpeed * 3.6)} km/h · ${Math.round(craft.freeAlt)} m`);
+          }
+          profileAlt = craft.freeAlt;
+          profileSpeed = craft.freeSpeed;
+          craft.heading = (craft.heading + craft.freeTurn * dt + 360) % 360;
+          craft.roll = lerp(craft.roll, clamp(craft.freeTurn * 1.4, -22, 22), 2 * dt);
         }
 
         if (craft.mode === "plane") {
