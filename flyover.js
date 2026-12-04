@@ -699,13 +699,13 @@
       el.addEventListener("blur", () => commit(true));
     }
     makeEditable(
-      altTargetEl,
+      $("altTarget"),
       () => craft.targetAlt,
       (v) => { craft.targetAlt = v; toast("Cruise altitude", Math.round(v) + " m"); },
       30, 12000
     );
     makeEditable(
-      spdTargetEl,
+      $("spdTarget"),
       () => craft.targetSpeed * 3.6,
       (v) => { craft.targetSpeed = v / 3.6; toast("Cruise speed", Math.round(v) + " km/h"); },
       40, 400
