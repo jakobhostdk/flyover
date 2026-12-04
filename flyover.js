@@ -573,21 +573,35 @@
     }
 
     if (!useGoogle && config.ionToken) {
+      // First try Google Photorealistic 3D Tiles routed via Cesium Ion.
+      // The user's Ion account needs the asset added (ion.cesium.com →
+      // Asset Depot → "Google Photorealistic 3D Tiles" → Add to project).
+      // Routing through Ion sidesteps Google's EEA direct-API block.
       try {
+        const g = await Cesium.createGooglePhotorealistic3DTileset();
+        viewer.scene.primitives.add(g);
         viewer.imageryLayers.removeAll();
-        // Bing Maps Aerial with Labels (Ion asset 3)
-        const aerial = await Cesium.IonImageryProvider.fromAssetId(3);
-        viewer.imageryLayers.addImageryProvider(aerial);
+        useGoogle = true;
       } catch (e) {
-        console.warn("Ion satellite imagery failed:", e?.message || e);
-        installBaseImagery(viewer);
+        console.warn("Google photoreal via Ion unavailable, using Bing + buildings:",
+                     e?.message || e);
       }
-      // 3D building outlines worldwide (Cesium OSM Buildings)
-      try {
-        const buildings = await Cesium.createOsmBuildingsAsync();
-        viewer.scene.primitives.add(buildings);
-      } catch (e) {
-        console.warn("OSM buildings failed:", e?.message || e);
+
+      if (!useGoogle) {
+        try {
+          viewer.imageryLayers.removeAll();
+          const aerial = await Cesium.IonImageryProvider.fromAssetId(3);
+          viewer.imageryLayers.addImageryProvider(aerial);
+        } catch (e) {
+          console.warn("Ion satellite imagery failed:", e?.message || e);
+          installBaseImagery(viewer);
+        }
+        try {
+          const buildings = await Cesium.createOsmBuildingsAsync();
+          viewer.scene.primitives.add(buildings);
+        } catch (e) {
+          console.warn("OSM buildings failed:", e?.message || e);
+        }
       }
     } else if (!useGoogle) {
       installBaseImagery(viewer);
