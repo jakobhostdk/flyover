@@ -1109,8 +1109,9 @@
     ];
 
     async function overpassPOST(query) {
-      // Race through the mirrors with a per-request timeout and
-      // fall through on 429/502/504 or network errors.
+      // Race through the mirrors with a per-request timeout.
+      // kumi.systems sometimes answers 200 with an XHTML interstitial,
+      // so we also require a JSON content-type AND a parseable body.
       let lastErr;
       for (const url of OVERPASS_MIRRORS) {
         const ctrl = new AbortController();
@@ -1118,13 +1119,24 @@
         try {
           const r = await fetch(url, {
             method: "POST",
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            headers: {
+              "Content-Type": "application/x-www-form-urlencoded",
+              "Accept": "application/json",
+            },
             body: "data=" + encodeURIComponent(query),
             signal: ctrl.signal,
           });
           clearTimeout(to);
-          if (r.ok) return r.json();
-          lastErr = new Error(`${new URL(url).host} → ${r.status}`);
+          const host = new URL(url).host;
+          if (!r.ok) { lastErr = new Error(`${host} → ${r.status}`); continue; }
+          const ct = r.headers.get("content-type") || "";
+          const text = await r.text();
+          if (!ct.includes("json") || text.trim().startsWith("<")) {
+            lastErr = new Error(`${host} returned non-JSON`);
+            continue;
+          }
+          try { return JSON.parse(text); }
+          catch (e) { lastErr = new Error(`${host} JSON parse: ${e.message}`); continue; }
         } catch (e) {
           lastErr = e;
         } finally {
