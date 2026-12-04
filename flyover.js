@@ -1057,8 +1057,8 @@
       }
     }
 
-    // Kick off the first wander one tick after launch if parents off
-    if (!parentsEnabled) setTimeout(wanderNext, 400);
+    // Mum & Dad off = empty waypoint list + free-flight wander in the
+    // main loop. The user keeps full control over what's queued.
 
     // -- Warp to address (Nominatim) ---------------------------
     const warpEl = $("warp");
@@ -1629,8 +1629,7 @@
                 toast("Hug delivered.", "free flight");
               } else {
                 waypoints.shift();
-                if (!parentsEnabled) wanderNext();
-                else toast("Waypoint reached.", "on to the next");
+                toast("Waypoint reached.", "on to the next");
               }
               craft.orbitStart = null;
               craft.orbitTarget = null;
@@ -1778,16 +1777,9 @@
           } else {
             waypoints.shift();
             rebuildRoute();
-            if (!parentsEnabled) {
-              wanderNext(); // instantly line up the next town
-            } else {
-              toast("Waypoint reached.", "on to the next");
-            }
+            toast("Waypoint reached.", "on to the next");
           }
         }
-      } else if (!parentsEnabled && now > wanderNextAt) {
-        // Empty list in wander mode — line up another destination
-        wanderNext();
       }
 
       // --- Camera chase: sit just behind the tail, nearly level,
