@@ -923,7 +923,7 @@
 
     // Delete-waypoint buttons in the course list (delegated, since
     // the list innerHTML is rebuilt each frame by refreshHud).
-    wpListEl.addEventListener("click", (e) => {
+    $("wpList").addEventListener("click", (e) => {
       const btn = e.target.closest("button.del");
       if (!btn) return;
       const idx = parseInt(btn.dataset.i, 10);
