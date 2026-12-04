@@ -390,11 +390,110 @@
     <circle cx="21" cy="19" r="6" fill="#F5EBD9" stroke="#0E3B43" stroke-width="2"/>
   </svg>`;
 
+  // Cartoon jumbo (700-900 km/h) and jet (≥ 900 km/h) sprites.
+  const JUMBO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="260" height="190" viewBox="0 0 260 190">
+    <ellipse cx="130" cy="180" rx="108" ry="6" fill="rgba(14,59,67,0.26)"/>
+    <path d="M6 102 L254 102 L220 130 L40 130 Z"
+          fill="#F5EBD9" stroke="#0E3B43" stroke-width="3" stroke-linejoin="round"/>
+    <g>
+      <ellipse cx="62" cy="136" rx="13" ry="16" fill="#E07A3C" stroke="#0E3B43" stroke-width="2.5"/>
+      <ellipse cx="62" cy="136" rx="8" ry="10" fill="#0E3B43"/>
+      <ellipse cx="96" cy="136" rx="13" ry="16" fill="#E07A3C" stroke="#0E3B43" stroke-width="2.5"/>
+      <ellipse cx="96" cy="136" rx="8" ry="10" fill="#0E3B43"/>
+      <ellipse cx="164" cy="136" rx="13" ry="16" fill="#E07A3C" stroke="#0E3B43" stroke-width="2.5"/>
+      <ellipse cx="164" cy="136" rx="8" ry="10" fill="#0E3B43"/>
+      <ellipse cx="198" cy="136" rx="13" ry="16" fill="#E07A3C" stroke="#0E3B43" stroke-width="2.5"/>
+      <ellipse cx="198" cy="136" rx="8" ry="10" fill="#0E3B43"/>
+    </g>
+    <path d="M116 60 L130 14 L144 60 L142 90 L118 90 Z"
+          fill="#E07A3C" stroke="#0E3B43" stroke-width="3" stroke-linejoin="round"/>
+    <rect x="125" y="30" width="10" height="7" fill="#F5EBD9" stroke="#0E3B43" stroke-width="1.5"/>
+    <path d="M78 80 L182 80 L168 96 L92 96 Z"
+          fill="#F5EBD9" stroke="#0E3B43" stroke-width="2.5" stroke-linejoin="round"/>
+    <ellipse cx="130" cy="108" rx="60" ry="48"
+             fill="#F5EBD9" stroke="#0E3B43" stroke-width="3.5"/>
+    <rect x="72" y="116" width="116" height="9" fill="#E07A3C"/>
+    <g fill="#BFD9DE" stroke="#0E3B43" stroke-width="1">
+      <rect x="80" y="100" width="6" height="6" rx="1"/>
+      <rect x="92" y="100" width="6" height="6" rx="1"/>
+      <rect x="104" y="100" width="6" height="6" rx="1"/>
+      <rect x="116" y="100" width="6" height="6" rx="1"/>
+      <rect x="140" y="100" width="6" height="6" rx="1"/>
+      <rect x="152" y="100" width="6" height="6" rx="1"/>
+      <rect x="164" y="100" width="6" height="6" rx="1"/>
+      <rect x="176" y="100" width="6" height="6" rx="1"/>
+    </g>
+    <ellipse cx="130" cy="92" rx="17" ry="9" fill="#BFD9DE" stroke="#0E3B43" stroke-width="2"/>
+    <circle cx="123" cy="92" r="3" fill="#0E3B43"/>
+    <circle cx="137" cy="92" r="3" fill="#0E3B43"/>
+    <path d="M118 136 Q130 144 142 136" fill="none" stroke="#0E3B43" stroke-width="2.5" stroke-linecap="round"/>
+    <circle cx="105" cy="128" r="4" fill="#E8A4A4" opacity="0.8"/>
+    <circle cx="155" cy="128" r="4" fill="#E8A4A4" opacity="0.8"/>
+    <ellipse cx="130" cy="168" rx="20" ry="10" fill="#0E3B43" stroke="#0E3B43" stroke-width="2"/>
+    <ellipse cx="130" cy="164" rx="11" ry="5" fill="#F5EBD9"/>
+  </svg>`;
+
+  const JET_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="230" height="210" viewBox="0 0 230 210">
+    <!-- afterburner glow — twin plumes -->
+    <ellipse cx="90" cy="200" rx="18" ry="9" fill="#F5C8A0"/>
+    <ellipse cx="140" cy="200" rx="18" ry="9" fill="#F5C8A0"/>
+    <ellipse cx="90" cy="202" rx="12" ry="5" fill="#E07A3C"/>
+    <ellipse cx="140" cy="202" rx="12" ry="5" fill="#E07A3C"/>
+    <ellipse cx="90" cy="203" rx="6" ry="3" fill="#F5EBD9"/>
+    <ellipse cx="140" cy="203" rx="6" ry="3" fill="#F5EBD9"/>
+    <!-- shadow -->
+    <ellipse cx="115" cy="188" rx="82" ry="5" fill="rgba(14,59,67,0.3)"/>
+    <!-- Swept wings dark base -->
+    <path d="M4 118 L115 76 L226 118 L178 146 L52 146 Z"
+          fill="#0E3B43" stroke="#0E3B43" stroke-width="3" stroke-linejoin="round"/>
+    <!-- Wings top -->
+    <path d="M28 120 L115 86 L202 120 L170 138 L60 138 Z"
+          fill="#F5EBD9" stroke="#0E3B43" stroke-width="2"/>
+    <!-- wing roundels -->
+    <circle cx="62" cy="128" r="5" fill="#E07A3C" stroke="#0E3B43" stroke-width="1.5"/>
+    <circle cx="168" cy="128" r="5" fill="#E07A3C" stroke="#0E3B43" stroke-width="1.5"/>
+    <!-- Body (sleek fuselage) -->
+    <path d="M96 56 Q115 32 134 56 L140 150 Q115 162 90 150 Z"
+          fill="#E07A3C" stroke="#0E3B43" stroke-width="3.5"/>
+    <!-- highlight -->
+    <path d="M100 60 Q110 50 115 55 L112 130 L104 128 Z"
+          fill="#F5C8A0" opacity="0.6"/>
+    <!-- Canopy -->
+    <path d="M102 62 Q115 46 128 62 L126 96 Q115 100 104 96 Z"
+          fill="#BFD9DE" stroke="#0E3B43" stroke-width="2.5"/>
+    <!-- Pilot eyes (visor goggles reflected) -->
+    <circle cx="109" cy="78" r="2.8" fill="#0E3B43"/>
+    <circle cx="121" cy="78" r="2.8" fill="#0E3B43"/>
+    <!-- vertical tail fin -->
+    <path d="M107 48 L115 10 L123 48 L121 62 L109 62 Z"
+          fill="#E07A3C" stroke="#0E3B43" stroke-width="2.5"/>
+    <rect x="113" y="22" width="4" height="4" fill="#F5EBD9"/>
+    <!-- air intakes -->
+    <circle cx="90" cy="148" r="10" fill="#0E3B43"/>
+    <circle cx="140" cy="148" r="10" fill="#0E3B43"/>
+    <circle cx="90" cy="148" r="5" fill="#E07A3C"/>
+    <circle cx="140" cy="148" r="5" fill="#E07A3C"/>
+    <!-- Smile -->
+    <path d="M108 118 Q115 125 122 118" fill="none" stroke="#0E3B43" stroke-width="2" stroke-linecap="round"/>
+  </svg>`;
+
   const SPRITES = {
     plane: "./plane_sprites.png", // 3×3 sheet: rows = pitch (up/level/down), cols = bank (L/straight/R)
+    jumbo: svgUrl(JUMBO_SVG),
+    jet:   svgUrl(JET_SVG),
     car:   svgUrl(CAR_SVG),
     ship:  svgUrl(BOAT_SVG),
   };
+
+  // Flight form depends on speed when in plane mode.
+  // 700 km/h ≈ 194 m/s · 900 km/h ≈ 250 m/s
+  const JUMBO_MIN_MS = 700 / 3.6;
+  const JET_MIN_MS   = 900 / 3.6;
+  function flightFormFor(speed) {
+    if (speed >= JET_MIN_MS) return "jet";
+    if (speed >= JUMBO_MIN_MS) return "jumbo";
+    return "prop";
+  }
 
   // Each cell is 1536/3 = 512 px. Grid lookup by (col, row).
   const PLANE_CELL = 512;
@@ -513,6 +612,7 @@
       mode: "plane", // plane | car | ship
       targetAlt: 430, // metres — what autopilot aims for
       targetSpeed: 55, // m/s — what cruise settles at
+      flightForm: "prop", // prop | jumbo | jet (chosen by speed when airborne)
     };
 
     // Position/orientation entity (plain billboard sprite)
@@ -525,7 +625,7 @@
         image: SPRITES.plane,
         scale: 0.42,
         imageSubRegion: new Cesium.CallbackProperty(
-          () => craft.mode === "plane"
+          () => craft.mode === "plane" && craft.flightForm === "prop"
             ? planeCell(craft.pitch, craft.roll)
             : undefined,
           false
@@ -742,7 +842,7 @@
       $("spdTarget"),
       () => craft.targetSpeed * 3.6,
       (v) => { craft.targetSpeed = v / 3.6; toast("Cruise speed", Math.round(v) + " km/h"); },
-      40, 400
+      40, 2448 // Mach 2 at sea level
     );
 
     // -- Minimap (Leaflet) -------------------------------------
@@ -1211,17 +1311,38 @@
         if (craft.pitch < 0) craft.pitch = lerp(craft.pitch, 0, 6 * dt);
       }
 
-      // Mode transition announce
+      // Mode transition (plane ↔ car ↔ ship)
       if (newMode !== craft.mode) {
         announceMode(craft.mode, newMode);
         craft.mode = newMode;
-        craftEntity.billboard.image = SPRITES[newMode];
-        // Plane is a slice from a 512 px sprite sheet; car/boat are
-        // full SVGs, so each needs a different scale.
-        craftEntity.billboard.scale =
-          newMode === "ship" ? 1.1 :
-          newMode === "car"  ? 1.0 :
-                               0.42;
+        craft.flightForm = null; // force re-apply below
+        if (newMode === "car") {
+          craftEntity.billboard.image = SPRITES.car;
+          craftEntity.billboard.scale = 1.0;
+        } else if (newMode === "ship") {
+          craftEntity.billboard.image = SPRITES.ship;
+          craftEntity.billboard.scale = 1.1;
+        }
+      }
+
+      // Airborne: swap sprite by speed (prop / jumbo / jet)
+      if (craft.mode === "plane") {
+        const nextForm = flightFormFor(craft.speed);
+        if (nextForm !== craft.flightForm) {
+          craft.flightForm = nextForm;
+          if (nextForm === "jumbo") {
+            craftEntity.billboard.image = SPRITES.jumbo;
+            craftEntity.billboard.scale = 0.5;
+            toast("Jumbo mode.", Math.round(craft.speed * 3.6) + " km/h");
+          } else if (nextForm === "jet") {
+            craftEntity.billboard.image = SPRITES.jet;
+            craftEntity.billboard.scale = 0.55;
+            toast("Jet mode.", Math.round(craft.speed * 3.6) + " km/h");
+          } else {
+            craftEntity.billboard.image = SPRITES.plane;
+            craftEntity.billboard.scale = 0.42;
+          }
+        }
       }
 
       // Ship bob + car micro-bounce (just for feel)
@@ -1309,8 +1430,8 @@
     if (mode === "car") return 32;
     if (mode === "ship") return 13;
     const w = window.flyover;
-    // Boost = 60 % above the cruise target
     const t = (w && w.craft && w.craft.targetSpeed) || 55;
-    return Math.max(70, t * 1.6);
+    // Boost = ~30 % above cruise, hard cap at Mach 2 (~2448 km/h)
+    return Math.min(680, Math.max(70, t * 1.3));
   }
 })();
