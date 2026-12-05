@@ -1660,16 +1660,28 @@
             craft.roll = lerp(craft.roll, clamp(turn, -22, 22), 2.6 * dt);
           }
         } else {
-          // Free flight — wander. Pick a new random speed / altitude /
-          // turn-rate every 20-40 s so the plane roams without input.
+          // Free flight — wander. Altitude is kept relative to the
+          // ground (AGL) and we look ahead for climbing terrain so
+          // the plane doesn't fly into a mountain.
           if (!craft.freeNext || now > craft.freeNext) {
             craft.freeNext = now + (20_000 + Math.random() * 20_000);
-            craft.freeSpeed = (50 + Math.random() * 350) / 3.6; // 50-400 km/h → m/s
-            craft.freeAlt = 80 + Math.random() * 520;             // 80-600 m
+            craft.freeSpeed = (50 + Math.random() * 350) / 3.6; // 50-400 km/h
+            craft.freeAGL = 150 + Math.random() * 850;            // 150-1000 m AGL
             craft.freeTurn = (Math.random() - 0.5) * 18;          // ±9 °/sec
-            toast("Free flight.", `${Math.round(craft.freeSpeed * 3.6)} km/h · ${Math.round(craft.freeAlt)} m`);
+            toast("Free flight.", `${Math.round(craft.freeSpeed * 3.6)} km/h · ${Math.round(craft.freeAGL)} m AGL`);
           }
-          profileAlt = craft.freeAlt;
+          // Sample ground height at craft AND a point ~20 s ahead;
+          // use the max so we start climbing before hitting ridges.
+          const groundHere = viewer.scene.globe.getHeight(
+            Cesium.Cartographic.fromDegrees(craft.lon, craft.lat)
+          ) ?? 0;
+          const lookAheadM = Math.max(1200, craft.speed * 20);
+          const aheadPt = moveByBearing(craft.lat, craft.lon, craft.heading, lookAheadM);
+          const groundAhead = viewer.scene.globe.getHeight(
+            Cesium.Cartographic.fromDegrees(aheadPt.lon, aheadPt.lat)
+          ) ?? 0;
+          const terrainMax = Math.max(groundHere, groundAhead);
+          profileAlt = terrainMax + craft.freeAGL;
           profileSpeed = craft.freeSpeed;
           craft.heading = (craft.heading + craft.freeTurn * dt + 360) % 360;
           craft.roll = lerp(craft.roll, clamp(craft.freeTurn * 1.4, -22, 22), 2 * dt);
