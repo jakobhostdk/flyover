@@ -966,6 +966,95 @@
       mini.panTo([craft.lat, craft.lon], { animate: false, noMoveStart: true });
     }
 
+    // -- Waypoint photos (Wikipedia geosearch → page images) ---
+    const photosEl = $("photos");
+    const photoImgEl = $("photoImg");
+    const photoCapEl = $("photoCap");
+    let photoSet = []; // [{url, title}]
+    let photoIdx = 0;
+    let photoCycleTimer = 0;
+    let photoCurrentWp = null;
+
+    async function fetchWpPhotos(wp) {
+      try {
+        const url =
+          "https://en.wikipedia.org/w/api.php?" +
+          "action=query&format=json&origin=*" +
+          "&generator=geosearch" +
+          `&ggscoord=${wp.lat}|${wp.lon}` +
+          "&ggsradius=2000&ggslimit=10" +
+          "&prop=pageimages" +
+          "&piprop=thumbnail&pithumbsize=600";
+        const r = await fetch(url);
+        if (!r.ok) return [];
+        const data = await r.json();
+        const pages = (data.query && data.query.pages) || {};
+        const out = [];
+        for (const k of Object.keys(pages)) {
+          const p = pages[k];
+          const src = p.thumbnail && p.thumbnail.source;
+          if (src) out.push({ url: src, title: p.title });
+        }
+        return out;
+      } catch { return []; }
+    }
+
+    function stopPhotos() {
+      clearInterval(photoCycleTimer);
+      photoCycleTimer = 0;
+      photoSet = [];
+      photoIdx = 0;
+      photoCurrentWp = null;
+      photosEl.hidden = true;
+      photoImgEl.classList.remove("loaded");
+      photoImgEl.src = "";
+    }
+
+    function showNextPhoto() {
+      if (!photoSet.length) return;
+      photoIdx = (photoIdx + 1) % photoSet.length;
+      renderCurrentPhoto();
+    }
+    function renderCurrentPhoto() {
+      const p = photoSet[photoIdx];
+      if (!p) return;
+      photoImgEl.classList.remove("loaded");
+      photoImgEl.onload = () => photoImgEl.classList.add("loaded");
+      photoImgEl.src = p.url;
+      photoCapEl.textContent = p.title;
+    }
+
+    async function syncPhotosForActiveWaypoint() {
+      const active = waypoints[0];
+      if (!active) {
+        if (photoCurrentWp) stopPhotos();
+        return;
+      }
+      // Already showing this waypoint
+      if (photoCurrentWp &&
+          photoCurrentWp.lat === active.lat &&
+          photoCurrentWp.lon === active.lon) return;
+
+      photoCurrentWp = active;
+      photoSet = [];
+      photoIdx = 0;
+      photosEl.hidden = true;
+      const photos = await fetchWpPhotos(active);
+      if (!photos.length || photoCurrentWp !== active) return;
+      photoSet = photos;
+      photoIdx = 0;
+      photosEl.hidden = false;
+      renderCurrentPhoto();
+      clearInterval(photoCycleTimer);
+      if (photoSet.length > 1) {
+        photoCycleTimer = setInterval(showNextPhoto, 4500);
+      }
+    }
+
+    // Refresh photo set whenever the waypoint list changes
+    routeChangeHandlers.push(syncPhotosForActiveWaypoint);
+    syncPhotosForActiveWaypoint();
+
     // -- Byskilt: pop up the town name when we enter a new one -
     const byskiltEl = $("byskilt");
     const byskiltNameEl = $("byskiltName");
