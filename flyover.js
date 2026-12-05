@@ -1077,15 +1077,29 @@
     function warpTo(lat, lon, alt) {
       craft.lat = lat;
       craft.lon = lon;
+      // Provisional altitude (ellipsoid + 500 m). Will be corrected
+      // below once terrain tiles have loaded for this point.
       craft.alt = alt ?? 500;
       craft.speed = 55;
       craft.pitch = 0;
       craft.roll = 0;
       mini.setView([lat, lon], 4, { animate: false });
-      // Force a byskilt refresh for the new place
       lastReverseAt = 0;
       lastReverseLat = null;
       lastKnownTown = null;
+
+      // Ask for the most detailed terrain height at the warp target
+      // and hop the plane to 500 m above that.
+      if (!(viewer.terrainProvider instanceof Cesium.EllipsoidTerrainProvider)) {
+        const carto = Cesium.Cartographic.fromDegrees(lon, lat);
+        Cesium.sampleTerrainMostDetailed(viewer.terrainProvider, [carto])
+          .then((result) => {
+            const ground = (result && result[0] && Number.isFinite(result[0].height))
+              ? result[0].height : 0;
+            craft.alt = ground + 500;
+          })
+          .catch(() => { /* leave the provisional alt alone */ });
+      }
     }
     warpEl.addEventListener("keydown", async (e) => {
       if (e.key !== "Enter") return;
