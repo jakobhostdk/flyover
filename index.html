@@ -468,19 +468,83 @@
     }
     .touch .tp:active { background: var(--rust); color: var(--paper); }
 
-    /* Show the touch controls on coarse-pointer devices only */
+    /* -------- Touch device, any size -------- */
     @media (hover: none) and (pointer: coarse) {
       .touch[hidden] { display: block !important; }
-      /* Compact HUD on narrow screens */
-      .waypoints  { top: 54px; min-width: 170px; max-width: 200px; padding: 8px 10px; }
-      .compass    { width: 56px; height: 56px; top: 54px; right: 18px; }
-      .minimap    { width: 120px; height: 120px; top: 120px; right: 18px; }
-      .panel      { padding: 5px 10px; gap: 8px; bottom: 14px; }
-      .panel .divider { height: 22px; }
-      .gauge      { min-width: 44px; }
-      .gauge .value { font-size: 13px; }
-      .hint       { display: none; }
-      .photos     { bottom: 160px; right: 18px; width: 180px; height: 120px; }
+      .hint { display: none; }
+    }
+
+    /* -------- Phone portrait (narrow, < 500 px) -------- */
+    @media (hover: none) and (pointer: coarse) and (max-width: 500px) {
+      body { font-size: 12px; }
+      .top-bar { top: 10px; left: 10px; right: 10px; gap: 8px; }
+      .logo { font-size: 14px; padding: 5px 9px 6px; border-radius: 8px; }
+      .mode { font-size: 8.5px; padding: 4px 8px 4px 7px; }
+      .user { padding: 2px 6px 2px 2px; font-size: 9px; }
+      .user img { width: 16px; height: 16px; }
+
+      .waypoints {
+        position: absolute; top: 48px; left: 10px; right: 10px;
+        min-width: 0; max-width: none;
+        padding: 7px 9px;
+      }
+      .waypoints h3 { margin-bottom: 5px; font-size: 8.5px; }
+      .waypoints li { padding: 4px 0; font-size: 10.5px; }
+      .waypoints .warp, .waypoints .clearall { font-size: 9px; }
+      .waypoints .chips button { font-size: 8.5px; padding: 2px 5px; }
+
+      .compass { display: none; }
+      .minimap {
+        top: auto; right: 10px; bottom: 170px;
+        width: 92px; height: 92px;
+      }
+      .photos {
+        right: 10px; bottom: 272px;
+        width: 160px; height: 108px;
+      }
+
+      .panel {
+        bottom: 108px; padding: 5px 10px; gap: 7px;
+        border-radius: 8px;
+      }
+      .panel .throttle { display: none; }
+      .panel .divider:nth-of-type(4) { display: none; }
+      .panel .divider { height: 20px; }
+      .gauge { min-width: 42px; }
+      .gauge .label { font-size: 6.5px; letter-spacing: 0.18em; }
+      .gauge .value { font-size: 12px; }
+      .gauge .unit  { font-size: 6.5px; }
+
+      /* Touch D-pads bigger & closer to the thumbs */
+      .touch .tp-pad { bottom: 18px; }
+      .touch .tp     { width: 56px; height: 56px; font-size: 24px; }
+
+      .byskilt { top: 50px; min-width: 150px; padding: 8px 18px 9px; }
+      .byskilt .byskilt-name { font-size: 16px; letter-spacing: 0.1em; }
+    }
+
+    /* -------- Phone landscape (short height) -------- */
+    @media (hover: none) and (pointer: coarse) and (max-height: 450px) and (orientation: landscape) {
+      .waypoints { top: 48px; min-width: 150px; max-width: 180px; padding: 6px 8px; }
+      .photos    { display: none; }
+      .minimap   { width: 86px; height: 86px; top: 50px; right: 110px; }
+      .compass   { width: 48px; height: 48px; top: 50px; right: 18px; }
+      .panel     { padding: 4px 8px; gap: 6px; bottom: 10px; }
+      .gauge .value { font-size: 12px; }
+      .touch .tp { width: 48px; height: 48px; font-size: 22px; }
+      .touch .tp-pad { bottom: 72px; }
+    }
+
+    /* -------- Foldable unfolded / small tablet
+       (Pixel Fold ~6:5 aspect, > 700 px shortest side) -------- */
+    @media (hover: none) and (pointer: coarse) and (min-width: 700px) and (max-aspect-ratio: 5/4) {
+      .waypoints { min-width: 260px; max-width: 320px; padding: 14px 16px; }
+      .minimap   { width: 180px; height: 180px; }
+      .compass   { width: 92px; height: 92px; }
+      .photos    { width: 320px; height: 210px; bottom: 110px; }
+      .touch .tp { width: 72px; height: 72px; font-size: 30px; }
+      .touch .tp-pad { bottom: 100px; gap: 14px; }
+      .panel .gauge .value { font-size: 18px; }
     }
 
     /* ---------- Waypoint photos slideshow (bottom-right) ------- */
@@ -1059,6 +1123,6 @@
   <script>
     window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/';
   </script>
-  <script src="./flyover.js?v=32"></script>
+  <script src="./flyover.js?v=33"></script>
 </body>
 </html>
