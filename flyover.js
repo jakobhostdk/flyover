@@ -1764,6 +1764,7 @@
 
       modeEl.classList.toggle("auto", autopilot);
       modeLabel.textContent = autopilot ? "Autopilot" : "Pilot";
+      document.body.classList.toggle("autopilot", autopilot);
 
       // --- Controls or autopilot ------------------------------
       if (replayActive) {

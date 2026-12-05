@@ -143,6 +143,15 @@
     }
     @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 
+    /* Fade the course card out while on autopilot — it's only
+       really useful when the pilot is actively steering. Hover
+       (or any pointer-down on it) brings it back instantly. */
+    body.autopilot .waypoints {
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.5s ease;
+    }
+    body.autopilot .waypoints:hover { opacity: 1; pointer-events: auto; }
+
     /* ---------- Waypoints card (top-left) ---------- */
     .waypoints {
       position: absolute; top: 60px; left: 22px;
@@ -1123,6 +1132,6 @@
   <script>
     window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/';
   </script>
-  <script src="./flyover.js?v=33"></script>
+  <script src="./flyover.js?v=34"></script>
 </body>
 </html>
