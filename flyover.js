@@ -1249,6 +1249,13 @@
     }
 
     const poiEl = $("poi");
+    // Quick-chip buttons: fill the input and run the search.
+    $("chips").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-q]");
+      if (!b) return;
+      poiEl.value = b.dataset.q;
+      poiEl.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
     poiEl.addEventListener("keydown", async (e) => {
       if (e.key !== "Enter") return;
       const q = poiEl.value.trim();
