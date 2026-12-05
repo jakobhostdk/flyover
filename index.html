@@ -427,6 +427,62 @@
     }
     .hint em { color: var(--rust-soft); font-style: italic; font-family: "Fraunces", serif; letter-spacing: 0; text-transform: none; font-size: 11px; }
 
+    /* ---------- Replay mode chip ---------- */
+    .replay {
+      position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+      background: rgba(199, 76, 76, 0.95); color: var(--paper);
+      padding: 6px 14px 6px 10px; border-radius: 999px;
+      font-family: "DM Mono", monospace; font-size: 10px;
+      letter-spacing: 0.18em; text-transform: uppercase;
+      display: flex; align-items: center; gap: 8px;
+      z-index: 40;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.3);
+    }
+    .replay[hidden] { display: none; }
+    .replay .dot {
+      width: 7px; height: 7px; border-radius: 50%; background: var(--paper);
+      animation: blink 1.4s ease-in-out infinite;
+    }
+    .replay button {
+      background: transparent; border: none; color: var(--paper);
+      font-size: 14px; cursor: pointer; padding: 0 2px; opacity: 0.8;
+    }
+    .replay button:hover { opacity: 1; }
+
+    /* ---------- Touch controls (phones/tablets) ---------- */
+    .touch { position: absolute; inset: 0; pointer-events: none; z-index: 15; }
+    .touch .tp-pad {
+      position: absolute; bottom: 86px;
+      display: flex; gap: 8px; pointer-events: auto;
+    }
+    .touch .tp-pad.left  { left: 22px; }
+    .touch .tp-pad.right { right: 22px; }
+    .touch .tp {
+      width: 54px; height: 54px; border-radius: 50%;
+      background: rgba(251, 245, 232, 0.9);
+      border: 1px solid rgba(14, 59, 67, 0.35);
+      color: var(--ink); font-size: 24px;
+      cursor: pointer; touch-action: none;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+    }
+    .touch .tp:active { background: var(--rust); color: var(--paper); }
+
+    /* Show the touch controls on coarse-pointer devices only */
+    @media (hover: none) and (pointer: coarse) {
+      .touch[hidden] { display: block !important; }
+      /* Compact HUD on narrow screens */
+      .waypoints  { top: 54px; min-width: 170px; max-width: 200px; padding: 8px 10px; }
+      .compass    { width: 56px; height: 56px; top: 54px; right: 18px; }
+      .minimap    { width: 120px; height: 120px; top: 120px; right: 18px; }
+      .panel      { padding: 5px 10px; gap: 8px; bottom: 14px; }
+      .panel .divider { height: 22px; }
+      .gauge      { min-width: 44px; }
+      .gauge .value { font-size: 13px; }
+      .hint       { display: none; }
+      .photos     { bottom: 160px; right: 18px; width: 180px; height: 120px; }
+    }
+
     /* ---------- Waypoint photos slideshow (bottom-right) ------- */
     .photos {
       position: absolute; bottom: 90px; right: 24px;
@@ -874,6 +930,23 @@
     </div>
   </div>
 
+  <div class="touch" id="touch" hidden>
+    <div class="tp-pad left">
+      <button class="tp" data-k="ArrowLeft"  aria-label="bank left">◂</button>
+      <button class="tp" data-k="ArrowRight" aria-label="bank right">▸</button>
+    </div>
+    <div class="tp-pad right">
+      <button class="tp" data-k="ArrowUp"   aria-label="climb">▴</button>
+      <button class="tp" data-k="ArrowDown" aria-label="descend">▾</button>
+    </div>
+  </div>
+
+  <div class="replay" id="replay" hidden>
+    <span class="dot"></span>
+    <span id="replayLabel">Replaying trip</span>
+    <button id="replayStop" title="Exit replay">×</button>
+  </div>
+
   <div class="photos" id="photos" hidden>
     <img id="photoImg" alt="" />
     <div class="photo-cap">
@@ -933,6 +1006,15 @@
       </label>
       <div class="s-hint">If off, the plane starts in free flight — queue stops yourself.</div>
 
+      <label style="margin-top:20px">Flight timeline</label>
+      <div class="s-help">
+        Every flight is recorded as a rolling 20-minute buffer. Share a
+        link so a friend can replay what you just flew.
+      </div>
+      <div class="s-row" style="margin-top:8px">
+        <button id="shareTrip" class="ghost">⤴ Copy shareable link</button>
+      </div>
+
       <div class="s-row">
         <button id="setSave" class="primary">Save &amp; reload</button>
         <button id="setClose" class="ghost">Close</button>
@@ -977,6 +1059,6 @@
   <script>
     window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/';
   </script>
-  <script src="./flyover.js?v=31"></script>
+  <script src="./flyover.js?v=32"></script>
 </body>
 </html>

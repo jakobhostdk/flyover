@@ -1383,6 +1383,92 @@
       }
     });
 
+    // -- Trip recording + share --------------------------------
+    // Rolling 20-minute buffer. One sample every 2 s.
+    const trip = [];
+    const TRIP_MAX = 600; // 600 × 2 s = 20 min
+    const tripTick = setInterval(() => {
+      if (replayActive) return;
+      trip.push({
+        t: Date.now(),
+        la: +craft.lat.toFixed(5),
+        lo: +craft.lon.toFixed(5),
+        al: Math.round(craft.alt),
+        h:  Math.round(craft.heading),
+        s:  +craft.speed.toFixed(1),
+      });
+      if (trip.length > TRIP_MAX) trip.shift();
+    }, 2000);
+
+    $("shareTrip").addEventListener("click", async () => {
+      if (trip.length < 3) {
+        toast("Fly a bit first", "need a few seconds of flight");
+        return;
+      }
+      const payload = btoa(JSON.stringify(trip));
+      const url = location.origin + location.pathname + "?trip=" + encodeURIComponent(payload);
+      try {
+        await navigator.clipboard.writeText(url);
+        const span = Math.round((trip[trip.length - 1].t - trip[0].t) / 1000);
+        toast("Trip link copied!", `${trip.length} pts · ${span}s`);
+      } catch {
+        window.prompt("Copy this URL:", url);
+      }
+    });
+
+    // -- Replay mode (?trip=<base64>) --------------------------
+    let replayActive = false;
+    let replayData = null;
+    let replayStartReal = 0;
+    let replayStartTrip = 0;
+
+    function stopReplay() {
+      if (!replayActive) return;
+      replayActive = false;
+      $("replay").hidden = true;
+      // Strip ?trip from the URL so a reload doesn't restart it
+      const u = new URL(location.href);
+      u.searchParams.delete("trip");
+      history.replaceState({}, "", u.toString());
+      toast("Replay ended", "live flight resumed");
+    }
+    $("replayStop").addEventListener("click", stopReplay);
+
+    const urlTrip = new URLSearchParams(location.search).get("trip");
+    if (urlTrip) {
+      try {
+        const parsed = JSON.parse(atob(decodeURIComponent(urlTrip)));
+        if (Array.isArray(parsed) && parsed.length > 1) {
+          replayData = parsed;
+          replayActive = true;
+          replayStartReal = performance.now();
+          replayStartTrip = parsed[0].t;
+          craft.lat = parsed[0].la; craft.lon = parsed[0].lo;
+          craft.alt = parsed[0].al; craft.heading = parsed[0].h;
+          craft.speed = parsed[0].s || 55;
+          $("replay").hidden = false;
+          $("replayLabel").textContent =
+            `Replay · ${parsed.length} pts · ${Math.round((parsed[parsed.length-1].t - parsed[0].t)/1000)}s`;
+          toast("Replaying shared trip", "click × to exit");
+        }
+      } catch (e) { console.warn("bad trip param", e); }
+    }
+
+    // -- Touch controls (phones/tablets) -----------------------
+    if (window.matchMedia && window.matchMedia("(hover: none) and (pointer: coarse)").matches) {
+      const touchEl = $("touch");
+      touchEl.hidden = false;
+      touchEl.querySelectorAll(".tp").forEach((btn) => {
+        const k = btn.dataset.k;
+        const press = (e) => { e.preventDefault(); keys[k] = true;  lastInputAt = performance.now(); };
+        const release = (e) => { e.preventDefault(); keys[k] = false; };
+        btn.addEventListener("pointerdown", press);
+        btn.addEventListener("pointerup",   release);
+        btn.addEventListener("pointercancel", release);
+        btn.addEventListener("pointerleave",  release);
+      });
+    }
+
     // -- Click-to-drop waypoint --------------------------------
     let arming = false;
     const addBtn = $("addWp");
@@ -1648,6 +1734,28 @@
       const dt = clamp((now - lastT) / 1000, 0, 0.1);
       lastT = now;
 
+      // --- Replay mode: puppeteer the craft from the recording ---
+      if (replayActive && replayData) {
+        const elapsed = performance.now() - replayStartReal;
+        const target = replayStartTrip + elapsed;
+        let i = 0;
+        while (i < replayData.length - 1 && replayData[i + 1].t <= target) i++;
+        const a = replayData[i], b = replayData[i + 1];
+        if (!b) { stopReplay(); } else {
+          const f = clamp((target - a.t) / Math.max(1, b.t - a.t), 0, 1);
+          craft.lat = lerp(a.la, b.la, f);
+          craft.lon = lerp(a.lo, b.lo, f);
+          craft.alt = lerp(a.al, b.al, f);
+          // Shortest-angle heading interpolation
+          const dh = shortestAngle(b.h, a.h);
+          craft.heading = (a.h + dh * f + 360) % 360;
+          craft.speed = lerp(a.s || 55, b.s || 55, f);
+          craft.pitch = 0;
+          craft.roll = clamp(dh, -25, 25);
+        }
+        // Still update camera + HUD below, but skip autopilot/pilot
+      }
+
       const hasInput =
         keys["ArrowLeft"] || keys["ArrowRight"] ||
         keys["ArrowUp"]   || keys["ArrowDown"]  ||
@@ -1658,7 +1766,10 @@
       modeLabel.textContent = autopilot ? "Autopilot" : "Pilot";
 
       // --- Controls or autopilot ------------------------------
-      if (autopilot) {
+      if (replayActive) {
+        // Replay is driving everything above — skip pilot/autopilot
+        // and the physics integration below.
+      } else if (autopilot) {
         const target = waypoints[0];
         // --- Transit / approach / orbit profile ----------------
         // Far  (> 5 km) : push up to ≥ 1800 m and ≥ 300 km/h (jumbo morph)
@@ -1819,10 +1930,14 @@
       }
 
       // --- Integrate ------------------------------------------
-      const distM = craft.speed * dt;
-      const moved = moveByBearing(craft.lat, craft.lon, craft.heading, distM);
-      craft.lat = moved.lat; craft.lon = moved.lon;
-      craft.alt += Math.sin(Cesium.Math.toRadians(craft.pitch)) * distM;
+      // In replay the position came from the recording; don't let
+      // the physics integrator push us off-track.
+      if (!replayActive) {
+        const distM = craft.speed * dt;
+        const moved = moveByBearing(craft.lat, craft.lon, craft.heading, distM);
+        craft.lat = moved.lat; craft.lon = moved.lon;
+        craft.alt += Math.sin(Cesium.Math.toRadians(craft.pitch)) * distM;
+      }
 
       // --- Terrain-aware clamp (no crashing) ------------------
       const { mode: newMode, groundH, aboveGround } = detectMode();
