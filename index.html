@@ -543,11 +543,38 @@
       color: var(--ink-soft); font-weight: 500;
       margin: 12px 0 5px;
     }
+    .settings label {
+      display: flex; align-items: baseline; gap: 8px;
+    }
     .settings label span {
       text-transform: none; letter-spacing: 0; opacity: 0.6;
       font-family: "Fraunces", serif; font-style: italic;
-      margin-left: 6px;
+      margin-left: 0; font-size: 11px;
     }
+    .settings label .get {
+      margin-left: auto;
+      font-size: 9px; letter-spacing: 0.1em;
+      color: var(--rust); text-decoration: none;
+      padding: 2px 7px; border: 1px solid rgba(224,122,60,0.35);
+      border-radius: 4px; text-transform: uppercase;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .settings label .get:hover { background: rgba(224,122,60,0.15); border-color: var(--rust); }
+    .settings .s-help {
+      margin-top: 5px; font-size: 10.5px; line-height: 1.55;
+      opacity: 0.68; color: var(--ink-soft);
+      padding: 6px 9px;
+      background: rgba(14, 59, 67, 0.04);
+      border-radius: 6px;
+      border-left: 2px solid rgba(14, 59, 67, 0.15);
+    }
+    .settings .s-help code {
+      font-family: "DM Mono", monospace;
+      background: rgba(14, 59, 67, 0.08);
+      padding: 0 4px; border-radius: 3px;
+      font-size: 10px;
+    }
+    .settings .s-help b { color: var(--ink); font-weight: 600; }
     .settings input {
       width: 100%; padding: 8px 10px;
       border: 1px solid rgba(14, 59, 67, 0.3); border-radius: 8px;
@@ -802,11 +829,31 @@
       <h2>Settings</h2>
       <p class="s-tagline">API keys for tile providers. Stored in your browser only.</p>
 
-      <label>Cesium Ion token <span>(satellite · 3D buildings · terrain)</span></label>
+      <label>
+        Cesium Ion token
+        <span>satellite · 3D buildings · terrain</span>
+        <a class="get" href="https://ion.cesium.com/tokens" target="_blank" rel="noopener">get&nbsp;one&nbsp;↗</a>
+      </label>
       <input id="setIon" type="text" placeholder="eyJhbGciOi…" autocomplete="off" />
+      <div class="s-help">
+        Free account at <code>ion.cesium.com</code>. Click <b>Create token</b>,
+        give it scopes <code>assets:read</code> + <code>geocode</code>, and add your
+        app's URL under <b>Allowed URLs</b> (for this site:
+        <code>https://flyover.traeck.it</code>). The token also enables Google's
+        photorealistic 3D tiles via Ion, so you probably don't need the Google key below.
+      </div>
 
-      <label>Google Maps API key <span>(photorealistic 3D tiles — blocked in EEA)</span></label>
+      <label>
+        Google Maps API key
+        <span>photorealistic 3D tiles · optional</span>
+        <a class="get" href="https://console.cloud.google.com/google/maps-apis/credentials" target="_blank" rel="noopener">get&nbsp;one&nbsp;↗</a>
+      </label>
       <input id="setGoogle" type="text" placeholder="AIza…" autocomplete="off" />
+      <div class="s-help">
+        Google Cloud → <b>Create credentials → API key</b>. Enable <b>Map Tiles API</b>
+        and attach a billing account ($200 free credit / month).
+        <b>Not available in the EEA</b> — use the Cesium Ion token above instead.
+      </div>
 
       <label class="row-check" for="setParents">
         <input type="checkbox" id="setParents" />
@@ -858,6 +905,6 @@
   <script>
     window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/';
   </script>
-  <script src="./flyover.js?v=28"></script>
+  <script src="./flyover.js?v=29"></script>
 </body>
 </html>
