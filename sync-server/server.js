@@ -62,7 +62,9 @@ const wss = new WebSocketServer({ server, path: "/ws" });
 wss.on("connection", (ws, req) => {
   const url = new URL(req.url, "http://localhost");
   const token = url.searchParams.get("token") || "";
-  const role = url.searchParams.get("role") || "view"; // "send" | "view"
+  // role: "auto" (default) picks viewer if a sender already exists in
+  // the room, otherwise becomes the sender. "send"/"view" force it.
+  const roleReq = (url.searchParams.get("role") || "auto").toLowerCase();
   const roomId = roomIdFromToken(token);
 
   if (!roomId) {
@@ -76,6 +78,10 @@ wss.on("connection", (ws, req) => {
     room = { sender: null, viewers: new Set(), lastState: null, startedAt: 0 };
     rooms.set(roomId, room);
   }
+
+  // Resolve the actual role
+  let role = roleReq;
+  if (role === "auto") role = room.sender ? "view" : "send";
 
   let kind;
   if (role === "send") {

@@ -1443,7 +1443,7 @@
           syncRole = m.role;
           syncButtonState(m.role === "sender" ? "sending" : "viewing");
           if (m.role === "sender") {
-            toast("Sync started", "your flight is now live on your other devices");
+            toast("Sync host", "other devices see your flight · shift-click to kick");
             syncTimer = setInterval(() => {
               if (ws.readyState !== 1) return;
               ws.send(JSON.stringify({
@@ -1486,12 +1486,13 @@
       });
     }
 
-    syncBtn.addEventListener("click", () => {
+    syncBtn.addEventListener("click", (ev) => {
       if (syncRole) { disconnectSync(); toast("Sync stopped", ""); return; }
-      // On the first click, become sender. If a sender already exists for
-      // your account the server will replace it; the old session is kicked.
-      // To join as viewer instead, hold Shift / alt-tap.
-      openSync(event && (event.shiftKey || event.altKey) ? "view" : "send");
+      // Default: let the server decide — first click in a room = host,
+      // every subsequent click (while a host exists) = viewer.
+      // Shift-click to force taking over as host, kicking the current one.
+      const r = (ev && (ev.shiftKey || ev.altKey)) ? "send" : "auto";
+      openSync(r);
     });
     // Show the sync button only when Google login is active
     function updateSyncVisibility() { syncBtn.hidden = !loadUser(); }
