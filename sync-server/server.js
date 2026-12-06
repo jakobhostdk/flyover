@@ -16,7 +16,8 @@ const { WebSocketServer } = require("ws");
 const PORT = parseInt(process.env.PORT || "8080", 10);
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || "";
 
-const rooms = new Map(); // roomId -> { sender, viewers:Set, lastState, startedAt }
+const rooms = new Map();  // roomId -> { sender, viewers:Set, lastState, startedAt }
+const configs = new Map(); // userSub -> { ionToken, apiKey, homeLat, homeLon, parents }
 
 // Minimal JWT payload decode (no signature verification — the token is
 // only used as a stable user id, not a privilege boundary. If GOOGLE_CLIENT_ID
@@ -47,12 +48,79 @@ function stats() {
   return { rooms: rooms.size, senders, viewers };
 }
 
+function verifiedUser(req) {
+  const auth = req.headers["authorization"] || "";
+  const token = auth.replace(/^Bearer\s+/i, "").trim();
+  if (!token) return null;
+  const p = decodeJwtPayload(token);
+  if (!p || !p.sub) return null;
+  if (GOOGLE_CLIENT_ID && p.aud && p.aud !== GOOGLE_CLIENT_ID) return null;
+  if (p.exp && p.exp * 1000 < Date.now()) return null;
+  return p.sub;
+}
+
+function cors(res) {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+  res.setHeader("Access-Control-Max-Age", "86400");
+}
+
+const KNOWN_CONFIG_KEYS = ["ionToken", "apiKey", "homeLat", "homeLon", "parents"];
+
 const server = http.createServer((req, res) => {
-  if (req.url === "/healthz") {
+  const url = new URL(req.url, "http://localhost");
+  cors(res);
+  if (req.method === "OPTIONS") { res.writeHead(204); res.end(); return; }
+
+  if (url.pathname === "/healthz") {
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ ok: true, ...stats() }));
+    res.end(JSON.stringify({ ok: true, ...stats(), configs: configs.size }));
     return;
   }
+
+  if (url.pathname === "/config") {
+    const uid = verifiedUser(req);
+    if (!uid) {
+      res.writeHead(401, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "invalid token" }));
+      return;
+    }
+    if (req.method === "GET") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(configs.get(uid) || {}));
+      return;
+    }
+    if (req.method === "POST" || req.method === "PUT") {
+      let body = "";
+      req.on("data", (c) => {
+        body += c;
+        if (body.length > 20000) { req.destroy(); }
+      });
+      req.on("end", () => {
+        try {
+          const data = JSON.parse(body);
+          const saved = Object.assign({}, configs.get(uid) || {});
+          for (const k of KNOWN_CONFIG_KEYS) {
+            if (!(k in data)) continue;
+            const v = data[k];
+            if (typeof v === "string") saved[k] = v.replace(/\s+/g, "");
+            else if (typeof v === "number" || typeof v === "boolean") saved[k] = v;
+          }
+          configs.set(uid, saved);
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true, saved }));
+        } catch {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "bad json" }));
+        }
+      });
+      return;
+    }
+    res.writeHead(405); res.end();
+    return;
+  }
+
   res.writeHead(200, { "Content-Type": "text/plain" });
   res.end("flyover sync\n");
 });

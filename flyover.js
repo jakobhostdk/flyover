@@ -75,6 +75,11 @@
       // Keep the raw JWT so the sync backend can verify identity
       localStorage.setItem("flyover.user.id_token", resp.credential);
       renderUserChip();
+      // Sign-in is the natural moment to pull a saved config from the
+      // backend so a fresh browser picks up your Ion / Maps tokens.
+      if (typeof window.__pullRemoteConfig === "function") {
+        window.__pullRemoteConfig();
+      }
     } catch (e) {
       console.error("Google sign-in parse failed", e);
     }
@@ -173,12 +178,29 @@
   // spaces inside and Ion silently rejects them as INVALID_TOKEN.
   const cleanToken = (s) => (s || "").replace(/\s+/g, "");
 
-  setSaveBtn.addEventListener("click", () => {
+  setSaveBtn.addEventListener("click", async () => {
     const c = loadConfig();
     c.ionToken = cleanToken(setIonEl.value);
     c.apiKey = cleanToken(setGoogleEl.value);
     c.parents = $("setParents").checked;
     saveConfig(c);
+    setStatusEl.textContent = "Saving…";
+    setStatusEl.classList.remove("saved");
+    // Mirror to backend so other devices pick it up
+    const tok = localStorage.getItem("flyover.user.id_token");
+    if (tok) {
+      try {
+        await fetch(((location.hostname === "localhost" || location.hostname === "127.0.0.1")
+            ? "http://localhost:8080" : "https://sync.flyover.traeck.it") + "/config", {
+          method: "POST",
+          headers: { "Authorization": "Bearer " + tok, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ionToken: c.ionToken, apiKey: c.apiKey,
+            homeLat: c.homeLat, homeLon: c.homeLon, parents: c.parents,
+          }),
+        });
+      } catch {}
+    }
     setStatusEl.textContent = "Saved. Reloading…";
     setStatusEl.classList.add("saved");
     setTimeout(() => location.reload(), 600);
@@ -1387,6 +1409,60 @@
         poiEl.classList.remove("loading");
       }
     });
+
+    // -- Remote config sync (tokens follow you across devices) -
+    const SYNC_HTTP = (location.hostname === "localhost" || location.hostname === "127.0.0.1")
+      ? "http://localhost:8080"
+      : "https://sync.flyover.traeck.it";
+
+    async function pullRemoteConfig() {
+      const tok = localStorage.getItem("flyover.user.id_token");
+      if (!tok) return;
+      try {
+        const r = await fetch(SYNC_HTTP + "/config", {
+          headers: { "Authorization": "Bearer " + tok },
+        });
+        if (!r.ok) return;
+        const remote = await r.json();
+        const local = loadConfig();
+        let changed = false;
+        for (const k of ["ionToken", "apiKey", "homeLat", "homeLon", "parents"]) {
+          if (k in remote && remote[k] !== local[k]) {
+            local[k] = remote[k];
+            changed = true;
+          }
+        }
+        if (changed) {
+          saveConfig(local);
+          toast("Settings synced from your account", "reload to apply");
+        }
+      } catch { /* offline — just use local */ }
+    }
+
+    async function pushRemoteConfig() {
+      const tok = localStorage.getItem("flyover.user.id_token");
+      if (!tok) return;
+      const local = loadConfig();
+      const payload = {};
+      for (const k of ["ionToken", "apiKey", "homeLat", "homeLon", "parents"]) {
+        if (k in local) payload[k] = local[k];
+      }
+      try {
+        await fetch(SYNC_HTTP + "/config", {
+          method: "POST",
+          headers: {
+            "Authorization": "Bearer " + tok,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(payload),
+        });
+      } catch { /* swallow */ }
+    }
+
+    // Expose for the Google-sign-in callback at module top-level
+    window.__pullRemoteConfig = pullRemoteConfig;
+    // Pull the latest config from the backend right after launch
+    pullRemoteConfig();
 
     // -- Live sync (WebSocket to sync.flyover.traeck.it) ------
     // The session that pushes the "Sync" button becomes the sender;
