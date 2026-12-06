@@ -48,16 +48,18 @@
     const user = loadUser();
     const userEl = $("user");
     const signInEl = $("signIn");
+    const syncBtn = $("sync");
     if (!userEl || !signInEl) return;
     if (user) {
       userEl.hidden = false;
       signInEl.hidden = true;
       $("userAvatar").src = user.picture || "";
       $("userName").textContent = user.name ? user.name.split(" ")[0] : user.email || "Pilot";
+      if (syncBtn) syncBtn.hidden = false;
     } else {
       userEl.hidden = true;
-      // Show the sign-in button only if the deploy actually configured OAuth
       signInEl.hidden = !GOOGLE_CLIENT_ID;
+      if (syncBtn) syncBtn.hidden = true;
     }
   }
 
@@ -70,6 +72,8 @@
         name: payload.name,
         picture: payload.picture,
       });
+      // Keep the raw JWT so the sync backend can verify identity
+      localStorage.setItem("flyover.user.id_token", resp.credential);
       renderUserChip();
     } catch (e) {
       console.error("Google sign-in parse failed", e);
@@ -108,6 +112,7 @@
 
   $("signOut").addEventListener("click", () => {
     saveUser(null);
+    localStorage.removeItem("flyover.user.id_token");
     if (window.google?.accounts?.id) {
       window.google.accounts.id.disableAutoSelect();
     }
@@ -1382,6 +1387,115 @@
         poiEl.classList.remove("loading");
       }
     });
+
+    // -- Live sync (WebSocket to sync.flyover.traeck.it) ------
+    // The session that pushes the "Sync" button becomes the sender;
+    // any other session you open (signed in with the same Google
+    // account) becomes a viewer that renders the sender's flight.
+    const syncBtn = $("sync");
+    const syncLabel = $("syncLabel");
+    const SYNC_URL = (location.hostname === "localhost" || location.hostname === "127.0.0.1")
+      ? "ws://localhost:8080/ws"
+      : "wss://sync.flyover.traeck.it/ws";
+    const SYNC_SEND_HZ = 2; // 2 broadcasts per second
+
+    let syncSocket = null;
+    let syncRole = null;  // "sender" | "viewer" | null
+    let syncTimer = 0;
+
+    function syncButtonState(state) {
+      syncBtn.classList.remove("sending", "viewing", "connecting");
+      if (state) syncBtn.classList.add(state);
+      if (state === "sending")   syncLabel.textContent = "Sync (host)";
+      else if (state === "viewing")   syncLabel.textContent = "Sync (viewer)";
+      else if (state === "connecting") syncLabel.textContent = "Sync…";
+      else                             syncLabel.textContent = "Sync";
+    }
+
+    function disconnectSync() {
+      if (syncTimer) { clearInterval(syncTimer); syncTimer = 0; }
+      if (syncSocket) { try { syncSocket.close(); } catch {} syncSocket = null; }
+      syncRole = null;
+      if (replayActive && replayData === "__sync__") stopReplay();
+      syncButtonState(null);
+    }
+
+    function openSync(role) {
+      const user = loadUser();
+      if (!user) { toast("Sign in with Google first", "sync keys off your Google ID"); return; }
+      const token = localStorage.getItem("flyover.user.id_token") || "";
+      if (!token) {
+        toast("Need to re-sign in", "the Google ID token has expired");
+        return;
+      }
+      disconnectSync();
+      syncButtonState("connecting");
+      const url = `${SYNC_URL}?role=${role}&token=${encodeURIComponent(token)}`;
+      const ws = new WebSocket(url);
+      syncSocket = ws;
+
+      ws.addEventListener("open", () => { /* wait for 'joined' */ });
+      ws.addEventListener("message", (ev) => {
+        let m;
+        try { m = JSON.parse(ev.data); } catch { return; }
+        if (m.type === "joined") {
+          syncRole = m.role;
+          syncButtonState(m.role === "sender" ? "sending" : "viewing");
+          if (m.role === "sender") {
+            toast("Sync started", "your flight is now live on your other devices");
+            syncTimer = setInterval(() => {
+              if (ws.readyState !== 1) return;
+              ws.send(JSON.stringify({
+                type: "state", t: Date.now(),
+                la: +craft.lat.toFixed(5), lo: +craft.lon.toFixed(5),
+                al: Math.round(craft.alt), h: Math.round(craft.heading),
+                s:  +craft.speed.toFixed(1), p: +craft.pitch.toFixed(1),
+                r: +craft.roll.toFixed(1), m: craft.mode,
+                wp: waypoints.map(w => ({la:+w.lat.toFixed(5), lo:+w.lon.toFixed(5), n: w.name, h: !!w.isHome})),
+              }), 1000 / SYNC_SEND_HZ);
+            }, 1000 / SYNC_SEND_HZ);
+          } else {
+            toast("Synced in as viewer", m.hasSender ? "watching live" : "waiting for host");
+          }
+        } else if (m.type === "state" && syncRole === "viewer") {
+          // Apply the remote flight state directly to the craft.
+          craft.lat = m.la; craft.lon = m.lo; craft.alt = m.al;
+          craft.heading = m.h; craft.speed = m.s;
+          craft.pitch = m.p; craft.roll = m.r;
+          if (m.m && m.m !== craft.mode) {
+            craft.mode = m.m;
+            craftEntity.billboard.image = SPRITES[m.m] || SPRITES.plane;
+          }
+        } else if (m.type === "viewers" && syncRole === "sender") {
+          syncLabel.textContent = m.n > 0 ? `Sync (${m.n}👁)` : "Sync (host)";
+        } else if (m.type === "sender_left" && syncRole === "viewer") {
+          toast("Host stopped syncing", "");
+          disconnectSync();
+        } else if (m.type === "replaced") {
+          toast("Another device took over", "");
+          disconnectSync();
+        } else if (m.type === "error") {
+          toast("Sync error", m.message || "");
+          disconnectSync();
+        }
+      });
+      ws.addEventListener("close", () => {
+        if (syncRole) toast("Sync disconnected", "");
+        disconnectSync();
+      });
+    }
+
+    syncBtn.addEventListener("click", () => {
+      if (syncRole) { disconnectSync(); toast("Sync stopped", ""); return; }
+      // On the first click, become sender. If a sender already exists for
+      // your account the server will replace it; the old session is kicked.
+      // To join as viewer instead, hold Shift / alt-tap.
+      openSync(event && (event.shiftKey || event.altKey) ? "view" : "send");
+    });
+    // Show the sync button only when Google login is active
+    function updateSyncVisibility() { syncBtn.hidden = !loadUser(); }
+    updateSyncVisibility();
+    window.addEventListener("storage", updateSyncVisibility);
 
     // -- Trip recording + share --------------------------------
     // Rolling 20-minute buffer. One sample every 2 s.

@@ -31,6 +31,33 @@ services:
         - "traefik.http.services.flyover.loadbalancer.server.port=80"
         - "traefik.http.services.flyover.loadbalancer.passhostheader=true"
 
+  sync:
+    image: ${FLYOVER_SYNC_IMAGE:-ghcr.io/jakobhostdk/flyover-sync:latest}
+    environment:
+      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
+      PORT: "8080"
+    networks:
+      - traefik-public
+    deploy:
+      replicas: 1
+      update_config:
+        parallelism: 1
+        order: start-first
+        failure_action: rollback
+      restart_policy:
+        condition: any
+        delay: 5s
+      labels:
+        - "traefik.enable=true"
+        - "traefik.docker.network=traefik-public"
+        - "traefik.http.routers.flyover-sync.rule=Host(`sync.flyover.traeck.it`)"
+        - "traefik.http.routers.flyover-sync.priority=100000"
+        - "traefik.http.routers.flyover-sync.entrypoints=websecure"
+        - "traefik.http.routers.flyover-sync.tls=true"
+        - "traefik.http.routers.flyover-sync.tls.certresolver=cloudflare"
+        - "traefik.http.services.flyover-sync.loadbalancer.server.port=8080"
+        - "traefik.http.services.flyover-sync.loadbalancer.passhostheader=true"
+
 networks:
   traefik-public:
     external: true
