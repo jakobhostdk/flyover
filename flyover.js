@@ -1402,6 +1402,7 @@
     let syncSocket = null;
     let syncRole = null;  // "sender" | "viewer" | null
     let syncTimer = 0;
+    let lastSyncState = null; // most recent snapshot from sender
 
     function syncButtonState(state) {
       syncBtn.classList.remove("sending", "viewing", "connecting");
@@ -1416,7 +1417,7 @@
       if (syncTimer) { clearInterval(syncTimer); syncTimer = 0; }
       if (syncSocket) { try { syncSocket.close(); } catch {} syncSocket = null; }
       syncRole = null;
-      if (replayActive && replayData === "__sync__") stopReplay();
+      lastSyncState = null;
       syncButtonState(null);
     }
 
@@ -1458,10 +1459,10 @@
             toast("Synced in as viewer", m.hasSender ? "watching live" : "waiting for host");
           }
         } else if (m.type === "state" && syncRole === "viewer") {
-          // Apply the remote flight state directly to the craft.
-          craft.lat = m.la; craft.lon = m.lo; craft.alt = m.al;
-          craft.heading = m.h; craft.speed = m.s;
-          craft.pitch = m.p; craft.roll = m.r;
+          // Just stash it — the main loop will smoothly lerp the
+          // craft towards it so camera motion stays fluid between
+          // the 2 Hz snapshots.
+          lastSyncState = m;
           if (m.m && m.m !== craft.mode) {
             craft.mode = m.m;
             craftEntity.billboard.image = SPRITES[m.m] || SPRITES.plane;
@@ -1881,9 +1882,21 @@
       document.body.classList.toggle("autopilot", autopilot);
 
       // --- Controls or autopilot ------------------------------
-      if (replayActive) {
-        // Replay is driving everything above — skip pilot/autopilot
-        // and the physics integration below.
+      if (replayActive || syncRole === "viewer") {
+        // Replay or remote-sync is driving everything.
+        // For sync-viewer, smoothly lerp the craft toward the latest
+        // snapshot (snapshots arrive at 2 Hz).
+        if (syncRole === "viewer" && lastSyncState) {
+          const a = clamp(dt * 7, 0, 1);
+          craft.lat = lerp(craft.lat, lastSyncState.la, a);
+          craft.lon = lerp(craft.lon, lastSyncState.lo, a);
+          craft.alt = lerp(craft.alt, lastSyncState.al, a);
+          const dh = shortestAngle(lastSyncState.h, craft.heading);
+          craft.heading = (craft.heading + dh * a + 360) % 360;
+          craft.speed = lerp(craft.speed, lastSyncState.s, a);
+          craft.pitch = lerp(craft.pitch, lastSyncState.p, a);
+          craft.roll  = lerp(craft.roll,  lastSyncState.r, a);
+        }
       } else if (autopilot) {
         const target = waypoints[0];
         // --- Transit / approach / orbit profile ----------------
@@ -2045,9 +2058,9 @@
       }
 
       // --- Integrate ------------------------------------------
-      // In replay the position came from the recording; don't let
-      // the physics integrator push us off-track.
-      if (!replayActive) {
+      // Replay or sync-viewer: position is being puppet-controlled,
+      // so don't let the physics integrator fight the stream.
+      if (!replayActive && syncRole !== "viewer") {
         const distM = craft.speed * dt;
         const moved = moveByBearing(craft.lat, craft.lon, craft.heading, distM);
         craft.lat = moved.lat; craft.lon = moved.lon;
