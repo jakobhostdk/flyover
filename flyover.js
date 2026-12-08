@@ -86,6 +86,16 @@
     }
   };
 
+  function tokenExpired() {
+    const t = localStorage.getItem("flyover.user.id_token");
+    if (!t) return true;
+    try {
+      const payload = JSON.parse(b64urlDecode(t.split(".")[1]));
+      if (!payload.exp) return false;
+      return payload.exp * 1000 < Date.now() + 10_000;
+    } catch { return true; }
+  }
+
   function initGoogleSignIn() {
     if (!GOOGLE_CLIENT_ID) return;
     if (!window.google || !window.google.accounts || !window.google.accounts.id) {
@@ -98,12 +108,10 @@
       use_fedcm_for_prompt: true,
       auto_select: true,
     });
-    // Render Google's own button in place of the chip — immune to
-    // One Tap cooldown and works on every click.
     const slot = $("signIn");
     if (slot) {
       slot.textContent = "";
-      slot.classList.add("g-slot"); // strip the cream-pill styling
+      slot.classList.add("g-slot");
       window.google.accounts.id.renderButton(slot, {
         type: "standard",
         theme: "outline",
@@ -112,8 +120,19 @@
         shape: "pill",
       });
     }
-    // One Tap: at most once per page load, never from a click.
-    if (!loadUser()) window.google.accounts.id.prompt();
+    // One Tap on load — needed both when nobody's signed in yet AND
+    // when the cached token has expired, so the Google backdrop can
+    // issue a fresh ID token without the user clicking anything.
+    if (!loadUser() || tokenExpired()) {
+      window.google.accounts.id.prompt();
+    }
+
+    // Keep re-prompting if the token goes stale during a long session.
+    setInterval(() => {
+      if (loadUser() && tokenExpired()) {
+        window.google.accounts.id.prompt();
+      }
+    }, 5 * 60_000);
   }
 
   $("signOut").addEventListener("click", () => {
@@ -1538,9 +1557,10 @@
       if (!user) { toast("Sign in with Google first", "sync keys off your Google ID"); return; }
       const token = localStorage.getItem("flyover.user.id_token") || "";
       if (!tokenLooksValid(token)) {
-        toast("Sign in again", "your Google session expired");
+        toast("Refreshing Google sign-in…", "");
         autoFollowStop();
         window.__authInvalid = true;
+        if (window.google?.accounts?.id) window.google.accounts.id.prompt();
         return;
       }
       disconnectSync();
@@ -1604,10 +1624,11 @@
           toast("Another device took over", "");
           disconnectSync();
         } else if (m.type === "error") {
-          toast("Sync token expired", "sign out and back in to refresh");
+          toast("Refreshing sign-in…", "");
           disconnectSync();
-          autoFollowStop();              // stop the reconnect storm
-          window.__authInvalid = true;   // and don't try again this session
+          autoFollowStop();
+          window.__authInvalid = true;
+          if (window.google?.accounts?.id) window.google.accounts.id.prompt();
         }
       });
       ws.addEventListener("close", () => {
@@ -1638,8 +1659,9 @@
       if (!loadUser()) return;
       const token = localStorage.getItem("flyover.user.id_token") || "";
       if (!tokenLooksValid(token)) {
-        toast("Sign in again", "your Google session expired");
+        toast("Refreshing Google sign-in…", "");
         window.__authInvalid = true;
+        if (window.google?.accounts?.id) window.google.accounts.id.prompt();
         return;
       }
       // If we're already connected as host, don't fight ourselves.
