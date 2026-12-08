@@ -1707,11 +1707,16 @@
       craft.orbitStart = null; craft.orbitTarget = null; craft.orbitAccum = 0;
     }
 
+    function showGpsPanel(lines) {
+      const p = $("gpsPanel"); const d = $("gpsDiag");
+      d.innerHTML = lines.map((l) => "• " + l).join("<br>");
+      p.hidden = false;
+    }
+    $("gpsPanelClose").addEventListener("click", () => { $("gpsPanel").hidden = true; });
+
     function startFlyMe() {
       // Must stay SYNCHRONOUS up to the geolocation call so the
       // browser still considers it inside the user-activation window.
-      // (await'ing navigator.permissions.query first was burning the
-      // user-gesture flag on some phones and killing the prompt.)
       if (!navigator.geolocation) {
         toast("No GPS on this device", "");
         return;
@@ -1724,14 +1729,28 @@
       flyMeBtn.textContent = "📍 asking GPS…";
       toast("Asking for GPS…", "approve the prompt if it appears");
 
+      // Kick off a permissions query in parallel — doesn't block the
+      // geolocation call, just populates diagnostics for the help panel.
+      let permStateReport = "permissions API: unsupported";
+      if (navigator.permissions && navigator.permissions.query) {
+        navigator.permissions.query({ name: "geolocation" })
+          .then((st) => { permStateReport = "permission state: " + st.state; })
+          .catch((e) => { permStateReport = "permission query error: " + (e.message || e); });
+      }
+
       let settled = false;
       const safety = setTimeout(() => {
         if (settled) return;
         settled = true;
         flyMeBtn.classList.remove("active");
         flyMeBtn.textContent = "📍 fly over me";
-        toast("No prompt appeared",
-          "tap the address-bar lock → Permissions → Location → Allow, then try again");
+        showGpsPanel([
+          "Secure context: <code>" + window.isSecureContext + "</code>",
+          "Origin: <code>" + location.origin + "</code>",
+          permStateReport,
+          "getCurrentPosition did not call back within 8 s — the browser likely blocked the prompt silently.",
+          "User-agent: <code>" + navigator.userAgent.slice(0, 80) + "…</code>",
+        ]);
       }, 8000);
 
       navigator.geolocation.getCurrentPosition(
@@ -1752,10 +1771,15 @@
           if (settled) return; settled = true; clearTimeout(safety);
           flyMeBtn.classList.remove("active");
           flyMeBtn.textContent = "📍 fly over me";
-          if (err.code === 1)      toast("Location denied", "re-allow via the address-bar lock icon");
-          else if (err.code === 2) toast("GPS unavailable", "no signal / airplane mode?");
-          else if (err.code === 3) toast("GPS timed out", "try again outside");
-          else                     toast("GPS error", err.message || "");
+          if (err.code === 1) {
+            showGpsPanel([
+              "Error: <code>PERMISSION_DENIED</code> (" + (err.message || "") + ")",
+              permStateReport,
+              "Chrome / Safari will not re-prompt once denied. Follow the steps below.",
+            ]);
+          } else if (err.code === 2) toast("GPS unavailable", "no signal / airplane mode?");
+          else if (err.code === 3)   toast("GPS timed out", "try again outside");
+          else                       toast("GPS error", err.message || "");
         },
         { enableHighAccuracy: true, maximumAge: 0, timeout: 20_000 }
       );
