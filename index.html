@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, user-scalable=yes, viewport-fit=cover" />
   <title>Flyover — a toy plane over home</title>
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -737,6 +737,9 @@
       background: rgba(14, 59, 67, 0.55);
       backdrop-filter: blur(4px);
       display: flex; align-items: center; justify-content: center;
+      padding: 16px;
+      overflow: auto;
+      -webkit-overflow-scrolling: touch;
     }
     .settings[hidden] { display: none; }
     .settings .s-card {
@@ -744,8 +747,18 @@
       border: 1.5px solid var(--ink);
       border-radius: 14px;
       padding: 22px 26px 20px;
-      width: 420px; max-width: 92%;
+      width: 420px; max-width: 100%;
+      max-height: calc(100dvh - 32px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
       box-shadow: 0 6px 0 var(--ink), 0 30px 60px -16px rgba(0,0,0,0.45);
+    }
+    /* Give extra width on larger screens (Pixel Fold unfolded, tablets) */
+    @media (min-width: 700px) {
+      .settings .s-card { width: 520px; }
+    }
+    @media (min-width: 1100px) {
+      .settings .s-card { width: 620px; padding: 28px 32px 24px; }
     }
     .settings h2 {
       margin: 0 0 4px;
@@ -1179,6 +1192,6 @@
   <script>
     window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/';
   </script>
-  <script src="./flyover.js?v=41"></script>
+  <script src="./flyover.js?v=42"></script>
 </body>
 </html>
