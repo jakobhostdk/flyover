@@ -511,7 +511,15 @@
     }
     .fly-around #flyAroundIcon { font-size: 14px; }
     @media (hover: none) and (pointer: coarse) and (max-width: 500px) {
-      .fly-around { top: 10px; font-size: 9.5px; padding: 7px 14px 7px 12px; letter-spacing: 0.15em; }
+      /* On a phone there's no room for the pill in the crowded top
+         bar — park it above the gauges where the thumb can reach. */
+      .fly-around {
+        top: auto; bottom: 160px;
+        font-size: 10px; padding: 8px 16px 8px 14px; letter-spacing: 0.15em;
+      }
+    }
+    @media (hover: none) and (pointer: coarse) and (max-height: 450px) and (orientation: landscape) {
+      .fly-around { top: auto; bottom: 86px; font-size: 9px; padding: 6px 12px; }
     }
 
     /* ---------- GPS troubleshoot panel ---------- */
@@ -1298,6 +1306,6 @@
   <script>
     window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/';
   </script>
-  <script src="./flyover.js?v=54"></script>
+  <script src="./flyover.js?v=55"></script>
 </body>
 </html>
