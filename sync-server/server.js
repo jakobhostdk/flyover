@@ -104,8 +104,15 @@ const server = http.createServer((req, res) => {
           for (const k of KNOWN_CONFIG_KEYS) {
             if (!(k in data)) continue;
             const v = data[k];
-            if (typeof v === "string") saved[k] = v.replace(/\s+/g, "");
-            else if (typeof v === "number" || typeof v === "boolean") saved[k] = v;
+            if (typeof v === "string") {
+              const trimmed = v.replace(/\s+/g, "");
+              // Don't let an empty-string push blank out a previously
+              // saved token / key — treat empty as "unchanged".
+              if (trimmed === "" && saved[k]) continue;
+              saved[k] = trimmed;
+            } else if (typeof v === "number" || typeof v === "boolean") {
+              saved[k] = v;
+            }
           }
           configs.set(uid, saved);
           res.writeHead(200, { "Content-Type": "application/json" });

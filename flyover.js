@@ -196,11 +196,13 @@
             ? "http://localhost:8080" : "https://sync.flyover.traeck.it") + "/config", {
           method: "POST",
           headers: { "Authorization": "Bearer " + tok, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            ionToken: c.ionToken, apiKey: c.apiKey,
-            homeLat: c.homeLat, homeLon: c.homeLon,
-            parents: c.parents, autoFollow: c.autoFollow,
-          }),
+          body: JSON.stringify(Object.fromEntries(
+            Object.entries({
+              ionToken: c.ionToken, apiKey: c.apiKey,
+              homeLat: c.homeLat, homeLon: c.homeLon,
+              parents: c.parents, autoFollow: c.autoFollow,
+            }).filter(([, v]) => !(typeof v === "string" && v === ""))
+          )),
         });
       } catch {}
     }
@@ -1440,7 +1442,10 @@
         }
         let changed = false;
         for (const k of ["ionToken", "apiKey", "homeLat", "homeLon", "parents", "autoFollow"]) {
-          if (k in remote && remote[k] !== local[k]) {
+          if (!(k in remote)) continue;
+          // An empty server value should NEVER wipe a non-empty local one.
+          if (typeof remote[k] === "string" && remote[k] === "" && local[k]) continue;
+          if (remote[k] !== local[k]) {
             local[k] = remote[k];
             changed = true;
           }
