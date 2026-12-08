@@ -11,6 +11,8 @@
 "use strict";
 
 const http = require("http");
+const fs = require("fs");
+const path = require("path");
 const { WebSocketServer } = require("ws");
 
 const PORT = parseInt(process.env.PORT || "8080", 10);
@@ -18,6 +20,42 @@ const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || "";
 
 const rooms = new Map();  // roomId -> { sender, viewers:Set, lastState, startedAt }
 const configs = new Map(); // userSub -> { ionToken, apiKey, homeLat, homeLon, parents }
+
+// ---- Persistent config store (survives container restarts) ----
+const STORE_FILE = process.env.STORE_FILE || "/data/configs.json";
+let storeDirty = false;
+
+function loadStore() {
+  try {
+    const raw = fs.readFileSync(STORE_FILE, "utf8");
+    const obj = JSON.parse(raw);
+    let n = 0;
+    for (const [k, v] of Object.entries(obj || {})) {
+      if (v && typeof v === "object") { configs.set(k, v); n++; }
+    }
+    console.log(`[sync] loaded ${n} configs from ${STORE_FILE}`);
+  } catch (e) {
+    if (e.code !== "ENOENT") console.warn("[sync] load error:", e.message);
+  }
+}
+
+function flushStore() {
+  if (!storeDirty) return;
+  try {
+    fs.mkdirSync(path.dirname(STORE_FILE), { recursive: true });
+    const tmp = STORE_FILE + ".tmp";
+    fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(configs)));
+    fs.renameSync(tmp, STORE_FILE);
+    storeDirty = false;
+  } catch (e) {
+    console.warn("[sync] flush error:", e.message);
+  }
+}
+
+loadStore();
+setInterval(flushStore, 5000);
+process.on("SIGTERM", () => { flushStore(); process.exit(0); });
+process.on("SIGINT",  () => { flushStore(); process.exit(0); });
 
 // Minimal JWT payload decode (no signature verification — the token is
 // only used as a stable user id, not a privilege boundary. If GOOGLE_CLIENT_ID
@@ -115,6 +153,7 @@ const server = http.createServer((req, res) => {
             }
           }
           configs.set(uid, saved);
+          storeDirty = true;
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ ok: true, saved }));
         } catch {

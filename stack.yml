@@ -36,6 +36,8 @@ services:
     environment:
       GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
       PORT: "8080"
+    volumes:
+      - flyover-sync-data:/data
     networks:
       - traefik-public
     deploy:
@@ -61,3 +63,6 @@ services:
 networks:
   traefik-public:
     external: true
+
+volumes:
+  flyover-sync-data:
