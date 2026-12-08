@@ -1485,7 +1485,11 @@
     let syncSocket = null;
     let syncRole = null;  // "sender" | "viewer" | null
     let syncTimer = 0;
-    let lastSyncState = null; // most recent snapshot from sender
+    // Jitter-buffer: we render SYNC_DELAY_MS behind real-time so there's
+    // always a bracketing snapshot pair to interpolate between. Trades a
+    // small latency for a perfectly smooth stream.
+    const SYNC_DELAY_MS = 2000;
+    const syncBuf = []; // [{at:performance.now(), s:state}]
 
     function syncButtonState(state) {
       syncBtn.classList.remove("sending", "viewing", "connecting");
@@ -1500,7 +1504,7 @@
       if (syncTimer) { clearInterval(syncTimer); syncTimer = 0; }
       if (syncSocket) { try { syncSocket.close(); } catch {} syncSocket = null; }
       syncRole = null;
-      lastSyncState = null;
+      syncBuf.length = 0;
       syncButtonState(null);
     }
 
@@ -1542,10 +1546,14 @@
             toast("Synced in as viewer", m.hasSender ? "watching live" : "waiting for host");
           }
         } else if (m.type === "state" && syncRole === "viewer") {
-          // Just stash it — the main loop will smoothly lerp the
-          // craft towards it so camera motion stays fluid between
-          // the 2 Hz snapshots.
-          lastSyncState = m;
+          // Enqueue for the jitter-buffer; the main loop picks the
+          // bracketing pair SYNC_DELAY_MS behind real-time and
+          // interpolates.
+          syncBuf.push({ at: performance.now(), s: m });
+          // Keep ~15 s of history
+          while (syncBuf.length > 2 && syncBuf[0].at < performance.now() - 15_000) {
+            syncBuf.shift();
+          }
           if (m.m && m.m !== craft.mode) {
             craft.mode = m.m;
             craftEntity.billboard.image = SPRITES[m.m] || SPRITES.plane;
@@ -2000,19 +2008,32 @@
 
       // --- Controls or autopilot ------------------------------
       if (replayActive || syncRole === "viewer") {
-        // Replay or remote-sync is driving everything.
-        // For sync-viewer, smoothly lerp the craft toward the latest
-        // snapshot (snapshots arrive at 2 Hz).
-        if (syncRole === "viewer" && lastSyncState) {
-          const a = clamp(dt * 7, 0, 1);
-          craft.lat = lerp(craft.lat, lastSyncState.la, a);
-          craft.lon = lerp(craft.lon, lastSyncState.lo, a);
-          craft.alt = lerp(craft.alt, lastSyncState.al, a);
-          const dh = shortestAngle(lastSyncState.h, craft.heading);
-          craft.heading = (craft.heading + dh * a + 360) % 360;
-          craft.speed = lerp(craft.speed, lastSyncState.s, a);
-          craft.pitch = lerp(craft.pitch, lastSyncState.p, a);
-          craft.roll  = lerp(craft.roll,  lastSyncState.r, a);
+        // Replay or remote-sync is driving the craft.
+        if (syncRole === "viewer" && syncBuf.length) {
+          const renderAt = performance.now() - SYNC_DELAY_MS;
+          // Find the bracketing pair of snapshots (a.at ≤ renderAt < b.at)
+          let a = null, b = null;
+          for (let i = 0; i < syncBuf.length - 1; i++) {
+            if (syncBuf[i].at <= renderAt && syncBuf[i + 1].at > renderAt) {
+              a = syncBuf[i]; b = syncBuf[i + 1]; break;
+            }
+          }
+          // Not enough buffered yet, or stream paused — hold on the
+          // nearest sample.
+          if (!a && !b) { a = b = syncBuf[0]; }
+          else if (!a)  { a = syncBuf[0]; b = syncBuf[0]; }
+          else if (!b)  { b = syncBuf[syncBuf.length - 1]; a = b; }
+          const dur = Math.max(1, b.at - a.at);
+          const f = clamp((renderAt - a.at) / dur, 0, 1);
+          const sa = a.s, sb = b.s;
+          craft.lat = lerp(sa.la, sb.la, f);
+          craft.lon = lerp(sa.lo, sb.lo, f);
+          craft.alt = lerp(sa.al, sb.al, f);
+          const dh = shortestAngle(sb.h, sa.h);
+          craft.heading = (sa.h + dh * f + 360) % 360;
+          craft.speed = lerp(sa.s, sb.s, f);
+          craft.pitch = lerp(sa.p, sb.p, f);
+          craft.roll  = lerp(sa.r, sb.r, f);
         }
       } else if (autopilot) {
         const target = waypoints[0];
