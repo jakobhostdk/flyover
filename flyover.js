@@ -160,6 +160,7 @@
     setIonEl.value = c.ionToken || "";
     setGoogleEl.value = c.apiKey || "";
     $("setParents").checked = c.parents !== false; // default true
+    $("setAutoFollow").checked = !!c.autoFollow;
     setStatusEl.textContent = "";
     setStatusEl.classList.remove("saved");
     settingsEl.hidden = false;
@@ -183,6 +184,7 @@
     c.ionToken = cleanToken(setIonEl.value);
     c.apiKey = cleanToken(setGoogleEl.value);
     c.parents = $("setParents").checked;
+    c.autoFollow = $("setAutoFollow").checked;
     saveConfig(c);
     setStatusEl.textContent = "Saving…";
     setStatusEl.classList.remove("saved");
@@ -196,7 +198,8 @@
           headers: { "Authorization": "Bearer " + tok, "Content-Type": "application/json" },
           body: JSON.stringify({
             ionToken: c.ionToken, apiKey: c.apiKey,
-            homeLat: c.homeLat, homeLon: c.homeLon, parents: c.parents,
+            homeLat: c.homeLat, homeLon: c.homeLon,
+            parents: c.parents, autoFollow: c.autoFollow,
           }),
         });
       } catch {}
@@ -1435,6 +1438,10 @@
         if (changed) {
           saveConfig(local);
           toast("Settings synced from your account", "reload to apply");
+          // The autoFollow preference may have just arrived — honour it.
+          if (typeof window.__restartAutoFollow === "function") {
+            window.__restartAutoFollow();
+          }
         }
       } catch { /* offline — just use local */ }
     }
@@ -1563,13 +1570,46 @@
     }
 
     syncBtn.addEventListener("click", (ev) => {
+      // Manual click overrides auto-follow — cancel any auto-attempts
+      // so we don't immediately reconnect.
+      autoFollowStop();
       if (syncRole) { disconnectSync(); toast("Sync stopped", ""); return; }
-      // Default: let the server decide — first click in a room = host,
-      // every subsequent click (while a host exists) = viewer.
-      // Shift-click to force taking over as host, kicking the current one.
       const r = (ev && (ev.shiftKey || ev.altKey)) ? "send" : "auto";
       openSync(r);
     });
+
+    // -- Auto-follow: keep a quiet viewer connection open --------
+    let autoFollowTimer = 0;
+    function autoFollowStop() {
+      if (autoFollowTimer) { clearTimeout(autoFollowTimer); autoFollowTimer = 0; }
+    }
+    function autoFollowStart() {
+      autoFollowStop();
+      const c = loadConfig();
+      if (!c.autoFollow) return;
+      if (!loadUser()) return;
+      // If we're already connected as host, don't fight ourselves.
+      if (syncRole === "sender") return;
+      if (syncRole === "viewer") return; // already following
+      openSync("view");
+      // If the viewer connection drops (e.g. host left, network blip),
+      // try again shortly.
+      const check = () => {
+        const fresh = loadConfig();
+        if (!fresh.autoFollow || !loadUser()) return;
+        if (syncRole === "sender") return;
+        if (syncRole !== "viewer") {
+          openSync("view");
+        }
+        autoFollowTimer = setTimeout(check, 7_000);
+      };
+      autoFollowTimer = setTimeout(check, 7_000);
+    }
+
+    // Boot the auto-follower; it also restarts after the config pull
+    // in case the setting arrived from another device.
+    setTimeout(autoFollowStart, 800);
+    window.__restartAutoFollow = autoFollowStart;
     // Show the sync button only when Google login is active
     function updateSyncVisibility() { syncBtn.hidden = !loadUser(); }
     updateSyncVisibility();

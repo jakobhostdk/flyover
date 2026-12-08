@@ -66,7 +66,7 @@ function cors(res) {
   res.setHeader("Access-Control-Max-Age", "86400");
 }
 
-const KNOWN_CONFIG_KEYS = ["ionToken", "apiKey", "homeLat", "homeLon", "parents"];
+const KNOWN_CONFIG_KEYS = ["ionToken", "apiKey", "homeLat", "homeLon", "parents", "autoFollow"];
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, "http://localhost");

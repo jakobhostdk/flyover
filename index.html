@@ -1105,6 +1105,12 @@
       </label>
       <div class="s-hint">If off, the plane starts in free flight — queue stops yourself.</div>
 
+      <label class="row-check" for="setAutoFollow">
+        <input type="checkbox" id="setAutoFollow" />
+        <span>Auto-join as <strong>viewer</strong> whenever a host is live</span>
+      </label>
+      <div class="s-hint">Keeps a quiet viewer connection open; when any of your other devices starts syncing, this one follows along.</div>
+
       <label style="margin-top:20px">Flight timeline</label>
       <div class="s-help">
         Every flight is recorded as a rolling 20-minute buffer. Share a
@@ -1158,6 +1164,6 @@
   <script>
     window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/';
   </script>
-  <script src="./flyover.js?v=38"></script>
+  <script src="./flyover.js?v=39"></script>
 </body>
 </html>
