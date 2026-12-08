@@ -288,6 +288,20 @@
       background: var(--rust); color: var(--paper);
       border-color: var(--rust); opacity: 1;
     }
+    .waypoints .flyme {
+      margin-top: 5px; width: 100%;
+      background: transparent; border: 1px dashed rgba(59, 130, 246, 0.55); color: #2563eb;
+      padding: 5px; border-radius: 7px;
+      font-family: "DM Mono", monospace; font-size: 9px;
+      text-transform: uppercase; letter-spacing: 0.12em;
+      cursor: pointer; opacity: 0.85;
+      transition: background 0.15s, opacity 0.15s;
+    }
+    .waypoints .flyme:hover { background: rgba(59, 130, 246, 0.1); opacity: 1; }
+    .waypoints .flyme.active {
+      background: #3b82f6; color: var(--paper);
+      border-style: solid; border-color: #3b82f6; opacity: 1;
+    }
     .waypoints .clearall {
       margin-top: 5px; width: 100%;
       background: transparent; border: 1px dashed rgba(199, 76, 76, 0.5); color: #c74c4c;
@@ -983,6 +997,7 @@
         <button data-q="mountain within 100km"  title="Mountain peaks">peaks 100</button>
         <button data-q="waterfall within 100km" title="Waterfalls">waterfalls 100</button>
       </div>
+      <button class="flyme" id="flyMe" title="Use this device's GPS and orbit around your position">📍 fly over me</button>
       <button class="clearall" id="clearAll" title="Clear every waypoint">✕ clear all</button>
     </div>
 
@@ -1164,6 +1179,6 @@
   <script>
     window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/';
   </script>
-  <script src="./flyover.js?v=40"></script>
+  <script src="./flyover.js?v=41"></script>
 </body>
 </html>

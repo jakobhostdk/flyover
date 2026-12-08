@@ -1540,6 +1540,7 @@
                 s:  +craft.speed.toFixed(1), p: +craft.pitch.toFixed(1),
                 r: +craft.roll.toFixed(1), m: craft.mode,
                 wp: waypoints.map(w => ({la:+w.lat.toFixed(5), lo:+w.lon.toFixed(5), n: w.name, h: !!w.isHome})),
+                me: meWaypoint ? { la: +meWaypoint.lat.toFixed(5), lo: +meWaypoint.lon.toFixed(5) } : null,
               }), 1000 / SYNC_SEND_HZ);
             }, 1000 / SYNC_SEND_HZ);
           } else {
@@ -1550,13 +1551,22 @@
           // bracketing pair SYNC_DELAY_MS behind real-time and
           // interpolates.
           syncBuf.push({ at: performance.now(), s: m });
-          // Keep ~15 s of history
           while (syncBuf.length > 2 && syncBuf[0].at < performance.now() - 15_000) {
             syncBuf.shift();
           }
           if (m.m && m.m !== craft.mode) {
             craft.mode = m.m;
             craftEntity.billboard.image = SPRITES[m.m] || SPRITES.plane;
+          }
+          // Mirror the host's "me" pin if present
+          if (m.me) {
+            if (!meWaypoint) meWaypoint = { lat: m.me.la, lon: m.me.lo, isMe: true, name: "You" };
+            else { meWaypoint.lat = m.me.la; meWaypoint.lon = m.me.lo; }
+            makeMeEntity();
+          } else if (meWaypoint && !gpsWatchId) {
+            // Host stopped broadcasting their position
+            meWaypoint = null;
+            dropMeEntity();
           }
         } else if (m.type === "viewers" && syncRole === "sender") {
           syncLabel.textContent = m.n > 0 ? `Sync (${m.n}👁)` : "Sync (host)";
@@ -1622,6 +1632,101 @@
     function updateSyncVisibility() { syncBtn.hidden = !loadUser(); }
     updateSyncVisibility();
     window.addEventListener("storage", updateSyncVisibility);
+
+    // -- "Fly over me": device GPS → orbit around moving point -
+    const BLUE_PIN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="42" viewBox="0 0 28 42">
+      <ellipse cx="14" cy="40" rx="6" ry="2" fill="rgba(0,0,0,0.3)"/>
+      <path d="M14 2 C7 2 2 7 2 14 C2 22 14 38 14 38 C14 38 26 22 26 14 C26 7 21 2 14 2 Z"
+            fill="#3b82f6" stroke="#0E3B43" stroke-width="2"/>
+      <circle cx="14" cy="14" r="5" fill="#F5EBD9" stroke="#0E3B43" stroke-width="1.5"/>
+    </svg>`;
+
+    let gpsWatchId = 0;
+    let meWaypoint = null;
+    let meEntity = null;
+    const flyMeBtn = $("flyMe");
+
+    function makeMeEntity() {
+      if (meEntity) return;
+      meEntity = viewer.entities.add({
+        position: new Cesium.CallbackProperty(() => {
+          if (!meWaypoint) return undefined;
+          return Cesium.Cartesian3.fromDegrees(meWaypoint.lon, meWaypoint.lat, 0);
+        }, false),
+        billboard: {
+          image: svgUrl(BLUE_PIN_SVG),
+          scale: 1.0,
+          verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        },
+        label: {
+          text: "You",
+          font: 'italic 500 13px "Fraunces", serif',
+          fillColor: Cesium.Color.fromCssColorString("#F5EBD9"),
+          outlineColor: Cesium.Color.fromCssColorString("#0E3B43"),
+          outlineWidth: 2.5,
+          style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+          pixelOffset: new Cesium.Cartesian2(0, -48),
+          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        },
+      });
+    }
+
+    function dropMeEntity() {
+      if (meEntity) { viewer.entities.remove(meEntity); meEntity = null; }
+    }
+
+    function stopFlyMe() {
+      if (gpsWatchId) { navigator.geolocation.clearWatch(gpsWatchId); gpsWatchId = 0; }
+      if (meWaypoint) {
+        const i = waypoints.indexOf(meWaypoint);
+        if (i >= 0) waypoints.splice(i, 1);
+        meWaypoint = null;
+        rebuildRoute();
+      }
+      dropMeEntity();
+      flyMeBtn.classList.remove("active");
+      flyMeBtn.textContent = "📍 fly over me";
+      // Make sure the autopilot doesn't still think it's orbiting us
+      craft.orbitStart = null; craft.orbitTarget = null; craft.orbitAccum = 0;
+    }
+
+    function startFlyMe() {
+      if (!navigator.geolocation) {
+        toast("No GPS on this device", "");
+        return;
+      }
+      flyMeBtn.classList.add("active");
+      flyMeBtn.textContent = "📍 locating…";
+      gpsWatchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const { latitude, longitude } = pos.coords;
+          if (!meWaypoint) {
+            meWaypoint = { lat: latitude, lon: longitude, name: "You", isMe: true };
+            waypoints.unshift(meWaypoint);
+            makeMeEntity();
+            rebuildRoute();
+            flyMeBtn.textContent = "📍 orbiting you";
+          } else {
+            meWaypoint.lat = latitude;
+            meWaypoint.lon = longitude;
+            // Keep orbit math in sync when the point moves significantly
+          }
+        },
+        (err) => {
+          toast("GPS denied", err.message || "");
+          stopFlyMe();
+        },
+        { enableHighAccuracy: true, maximumAge: 2000, timeout: 20_000 }
+      );
+    }
+
+    flyMeBtn.addEventListener("click", () => {
+      if (gpsWatchId || meWaypoint) stopFlyMe();
+      else startFlyMe();
+    });
 
     // -- Trip recording + share --------------------------------
     // Rolling 20-minute buffer. One sample every 2 s.
@@ -2109,19 +2214,27 @@
               craft.orbitAccum <= -340 ||
               now - craft.orbitStart > ORBIT_TIMEOUT;
             if (done) {
-              poofAt(target.lon, target.lat);
-              if (target.isHome) {
-                waypoints.shift();
-                if (homeEntity) { viewer.entities.remove(homeEntity); homeEntity = null; }
-                toast("Hug delivered.", "free flight");
+              if (target.isMe) {
+                // Keep orbiting the moving "me" waypoint forever —
+                // just reset the lap counter so it starts a new 360.
+                craft.orbitStart = now;
+                craft.orbitAccum = 0;
+                craft.orbitLastBearing = bearingDeg(target.lat, target.lon, craft.lat, craft.lon);
               } else {
-                waypoints.shift();
-                toast("Waypoint reached.", "on to the next");
+                poofAt(target.lon, target.lat);
+                if (target.isHome) {
+                  waypoints.shift();
+                  if (homeEntity) { viewer.entities.remove(homeEntity); homeEntity = null; }
+                  toast("Hug delivered.", "free flight");
+                } else {
+                  waypoints.shift();
+                  toast("Waypoint reached.", "on to the next");
+                }
+                craft.orbitStart = null;
+                craft.orbitTarget = null;
+                craft.orbitAccum = 0;
+                rebuildRoute();
               }
-              craft.orbitStart = null;
-              craft.orbitTarget = null;
-              craft.orbitAccum = 0;
-              rebuildRoute();
             }
           } else {
             craft.orbitStart = null;
