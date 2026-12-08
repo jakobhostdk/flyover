@@ -68,7 +68,13 @@
     .top-bar {
       position: absolute; top: 22px; left: 26px; right: 26px;
       display: flex; justify-content: space-between; align-items: flex-start;
-      gap: 24px;
+      gap: 16px;
+    }
+    .topright {
+      display: flex; align-items: center; flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 8px 10px;
+      max-width: 75%;
     }
     .logo {
       font-family: "Fraunces", serif;
@@ -569,8 +575,9 @@
     @media (hover: none) and (pointer: coarse) and (max-width: 500px) {
       body { font-size: 12px; }
       .top-bar { top: 10px; left: 10px; right: 10px; gap: 8px; }
+      .topright { max-width: 70%; gap: 6px; }
       .logo { font-size: 14px; padding: 5px 9px 6px; border-radius: 8px; }
-      .mode { font-size: 8.5px; padding: 4px 8px 4px 7px; }
+      .mode, .sync-btn, .sign-in { font-size: 8.5px; padding: 4px 8px; letter-spacing: 0.15em; }
       .user { padding: 2px 6px 2px 2px; font-size: 9px; }
       .user img { width: 16px; height: 16px; }
 
@@ -1021,7 +1028,7 @@
         Fly<em>over</em>.
         <span class="sub">a toy plane · over home</span>
       </div>
-      <div style="display:flex;align-items:center;gap:10px;">
+      <div class="topright">
         <button id="sync" class="sync-btn" title="Sync this flight to your other devices" hidden>
           <span class="dot"></span><span id="syncLabel">Sync</span>
         </button>
@@ -1254,6 +1261,6 @@
   <script>
     window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/';
   </script>
-  <script src="./flyover.js?v=49"></script>
+  <script src="./flyover.js?v=50"></script>
 </body>
 </html>
