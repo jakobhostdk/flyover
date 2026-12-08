@@ -74,6 +74,7 @@
       });
       // Keep the raw JWT so the sync backend can verify identity
       localStorage.setItem("flyover.user.id_token", resp.credential);
+      window.__authInvalid = false;
       renderUserChip();
       // Sign-in is the natural moment to pull a saved config from the
       // backend so a fresh browser picks up your Ion / Maps tokens.
@@ -1522,12 +1523,24 @@
       syncButtonState(null);
     }
 
+    function tokenLooksValid(t) {
+      if (!t) return false;
+      try {
+        const payload = JSON.parse(b64urlDecode(t.split(".")[1]));
+        if (payload.exp && payload.exp * 1000 < Date.now() + 10_000) return false;
+        return true;
+      } catch { return false; }
+    }
+
     function openSync(role) {
+      if (window.__authInvalid) return;
       const user = loadUser();
       if (!user) { toast("Sign in with Google first", "sync keys off your Google ID"); return; }
       const token = localStorage.getItem("flyover.user.id_token") || "";
-      if (!token) {
-        toast("Need to re-sign in", "the Google ID token has expired");
+      if (!tokenLooksValid(token)) {
+        toast("Sign in again", "your Google session expired");
+        autoFollowStop();
+        window.__authInvalid = true;
         return;
       }
       disconnectSync();
@@ -1591,8 +1604,10 @@
           toast("Another device took over", "");
           disconnectSync();
         } else if (m.type === "error") {
-          toast("Sync error", m.message || "");
+          toast("Sync token expired", "sign out and back in to refresh");
           disconnectSync();
+          autoFollowStop();              // stop the reconnect storm
+          window.__authInvalid = true;   // and don't try again this session
         }
       });
       ws.addEventListener("close", () => {
@@ -1617,9 +1632,16 @@
     }
     function autoFollowStart() {
       autoFollowStop();
+      if (window.__authInvalid) return;
       const c = loadConfig();
       if (!c.autoFollow) return;
       if (!loadUser()) return;
+      const token = localStorage.getItem("flyover.user.id_token") || "";
+      if (!tokenLooksValid(token)) {
+        toast("Sign in again", "your Google session expired");
+        window.__authInvalid = true;
+        return;
+      }
       // If we're already connected as host, don't fight ourselves.
       if (syncRole === "sender") return;
       if (syncRole === "viewer") return; // already following
