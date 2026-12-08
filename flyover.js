@@ -1847,6 +1847,65 @@
       else startFlyMe();
     });
 
+    // -- One-click "Fly around me": GPS + become sync host --------
+    const flyAroundBtn = $("flyAround");
+    const flyAroundLabel = $("flyAroundLabel");
+
+    function setFlyAroundState(state) {
+      flyAroundBtn.classList.toggle("active", state === "on");
+      if (state === "on") flyAroundLabel.textContent = "Flying around you";
+      else if (state === "wait") flyAroundLabel.textContent = "Waiting for GPS…";
+      else flyAroundLabel.textContent = "Fly around me";
+    }
+
+    function updateFlyAroundVisibility() {
+      flyAroundBtn.hidden = !loadUser();
+    }
+    updateFlyAroundVisibility();
+
+    flyAroundBtn.addEventListener("click", () => {
+      // Toggle off if already on
+      if (meWaypoint || gpsWatchId || syncRole === "sender") {
+        stopFlyMe();
+        if (syncRole) { disconnectSync(); }
+        setFlyAroundState("off");
+        toast("Fly around me stopped", "");
+        return;
+      }
+      if (!loadUser()) { toast("Sign in with Google first", ""); return; }
+      setFlyAroundState("wait");
+      // Kick off GPS synchronously (user gesture window)
+      startFlyMe();
+      // Watch for the "me" waypoint to appear (set by startFlyMe's
+      // success callback) and then flip us to sync-host so every
+      // other signed-in device can follow.
+      const started = performance.now();
+      const checkReady = setInterval(() => {
+        if (meWaypoint) {
+          clearInterval(checkReady);
+          if (syncRole !== "sender") openSync("send");
+          setFlyAroundState("on");
+        } else if (performance.now() - started > 30_000) {
+          clearInterval(checkReady);
+          setFlyAroundState("off");
+        } else if (!flyMeBtn.classList.contains("active")) {
+          // User cancelled or GPS errored
+          clearInterval(checkReady);
+          setFlyAroundState("off");
+        }
+      }, 400);
+    });
+
+    // Re-check visibility when sign-in state changes (handled via
+    // renderUserChip which is called on login/logout).
+    const origRenderChip = renderUserChip;
+    renderUserChip = function patchedRenderChip() {
+      origRenderChip.apply(this, arguments);
+      updateFlyAroundVisibility();
+    };
+    // Call once to catch any current state
+    renderUserChip();
+
     // -- Trip recording + share --------------------------------
     // Rolling 20-minute buffer. One sample every 2 s.
     const trip = [];
