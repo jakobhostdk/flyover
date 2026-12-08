@@ -1707,44 +1707,57 @@
       craft.orbitStart = null; craft.orbitTarget = null; craft.orbitAccum = 0;
     }
 
-    async function startFlyMe() {
+    function startFlyMe() {
+      // Must stay SYNCHRONOUS up to the geolocation call so the
+      // browser still considers it inside the user-activation window.
+      // (await'ing navigator.permissions.query first was burning the
+      // user-gesture flag on some phones and killing the prompt.)
       if (!navigator.geolocation) {
         toast("No GPS on this device", "");
         return;
       }
       if (!window.isSecureContext) {
-        toast("GPS needs HTTPS", "open flyover.traeck.it, not an IP address");
+        toast("GPS needs HTTPS", "open flyover.traeck.it, not an IP");
         return;
       }
-      // Give the user a concrete hint if permission is already denied —
-      // browsers won't re-prompt in that case.
-      try {
-        if (navigator.permissions && navigator.permissions.query) {
-          const st = await navigator.permissions.query({ name: "geolocation" });
-          if (st.state === "denied") {
-            toast("Location blocked",
-              "allow it for this site in the browser's address-bar lock icon");
-            return;
-          }
-        }
-      } catch { /* not all browsers support permissions.query for geolocation */ }
-
       flyMeBtn.classList.add("active");
-      flyMeBtn.textContent = "📍 locating…";
+      flyMeBtn.textContent = "📍 asking GPS…";
+      toast("Asking for GPS…", "approve the prompt if it appears");
 
-      // Prompt the user first with a one-shot getCurrentPosition — more
-      // consistent trigger across phones than going straight to watchPosition.
+      let settled = false;
+      const safety = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        flyMeBtn.classList.remove("active");
+        flyMeBtn.textContent = "📍 fly over me";
+        toast("No prompt appeared",
+          "tap the address-bar lock → Permissions → Location → Allow, then try again");
+      }, 8000);
+
       navigator.geolocation.getCurrentPosition(
-        () => { /* permission granted; continue with watch */ beginWatch(); },
+        (pos) => {
+          if (settled) return; settled = true; clearTimeout(safety);
+          // First fix landed — stand up the live watch and apply it.
+          const { latitude, longitude } = pos.coords;
+          if (!meWaypoint) {
+            meWaypoint = { lat: latitude, lon: longitude, name: "You", isMe: true };
+            waypoints.unshift(meWaypoint);
+            makeMeEntity();
+            rebuildRoute();
+          }
+          flyMeBtn.textContent = "📍 orbiting you";
+          beginWatch();
+        },
         (err) => {
+          if (settled) return; settled = true; clearTimeout(safety);
           flyMeBtn.classList.remove("active");
           flyMeBtn.textContent = "📍 fly over me";
-          if (err.code === 1)      toast("Location denied", "allow it in browser settings");
+          if (err.code === 1)      toast("Location denied", "re-allow via the address-bar lock icon");
           else if (err.code === 2) toast("GPS unavailable", "no signal / airplane mode?");
           else if (err.code === 3) toast("GPS timed out", "try again outside");
           else                     toast("GPS error", err.message || "");
         },
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 15_000 }
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 20_000 }
       );
 
       function beginWatch() {
