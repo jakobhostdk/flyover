@@ -1799,6 +1799,9 @@
             makeMeEntity();
             rebuildRoute();
           }
+          // Teleport the craft right over you so we start orbiting
+          // immediately instead of cruising across the country.
+          warpTo(latitude, longitude, 500);
           flyMeBtn.textContent = "📍 orbiting you";
           beginWatch();
         },
