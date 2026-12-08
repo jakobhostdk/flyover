@@ -1660,36 +1660,71 @@
     let meEntity = null;
     const flyMeBtn = $("flyMe");
 
+    // "me" marker — three pieces so it's always findable:
+    //   (1) a tall glowing blue column rising ~800 m
+    //   (2) a pin billboard floating 500 m above the ground
+    //   (3) a "You" label
+    let meBeam = null;
+    const BEAM_TOP_M = 800;
+    const PIN_UP_M = 500;
+    // Pick the strongest height reference the runtime understands
+    const HR_GROUND = Cesium.HeightReference.CLAMP_TO_3D_TILE
+      ?? Cesium.HeightReference.CLAMP_TO_GROUND;
+    const HR_RELATIVE = Cesium.HeightReference.RELATIVE_TO_3D_TILE
+      ?? Cesium.HeightReference.RELATIVE_TO_GROUND;
+
     function makeMeEntity() {
       if (meEntity) return;
+      const posProp = new Cesium.CallbackProperty(() => {
+        if (!meWaypoint) return undefined;
+        return Cesium.Cartesian3.fromDegrees(meWaypoint.lon, meWaypoint.lat, PIN_UP_M);
+      }, false);
       meEntity = viewer.entities.add({
-        position: new Cesium.CallbackProperty(() => {
-          if (!meWaypoint) return undefined;
-          return Cesium.Cartesian3.fromDegrees(meWaypoint.lon, meWaypoint.lat, 0);
-        }, false),
+        position: posProp,
         billboard: {
           image: svgUrl(BLUE_PIN_SVG),
-          scale: 1.0,
+          scale: 1.4,
           verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
-          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+          heightReference: HR_RELATIVE,
           disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          scaleByDistance: new Cesium.NearFarScalar(500, 1.6, 50000, 0.6),
         },
         label: {
           text: "You",
-          font: 'italic 500 13px "Fraunces", serif',
+          font: 'italic 500 15px "Fraunces", serif',
           fillColor: Cesium.Color.fromCssColorString("#F5EBD9"),
           outlineColor: Cesium.Color.fromCssColorString("#0E3B43"),
-          outlineWidth: 2.5,
+          outlineWidth: 3,
           style: Cesium.LabelStyle.FILL_AND_OUTLINE,
-          pixelOffset: new Cesium.Cartesian2(0, -48),
-          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+          pixelOffset: new Cesium.Cartesian2(0, -56),
+          heightReference: HR_RELATIVE,
           disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          scaleByDistance: new Cesium.NearFarScalar(500, 1.2, 50000, 0.5),
+        },
+      });
+      // Tall glowing blue column — easy to spot from far away
+      meBeam = viewer.entities.add({
+        polyline: {
+          positions: new Cesium.CallbackProperty(() => {
+            if (!meWaypoint) return undefined;
+            return [
+              Cesium.Cartesian3.fromDegrees(meWaypoint.lon, meWaypoint.lat, 0),
+              Cesium.Cartesian3.fromDegrees(meWaypoint.lon, meWaypoint.lat, BEAM_TOP_M),
+            ];
+          }, false),
+          width: 10,
+          material: new Cesium.PolylineGlowMaterialProperty({
+            glowPower: 0.4,
+            taperPower: 0.6,
+            color: Cesium.Color.fromCssColorString("#3b82f6").withAlpha(0.9),
+          }),
         },
       });
     }
 
     function dropMeEntity() {
       if (meEntity) { viewer.entities.remove(meEntity); meEntity = null; }
+      if (meBeam)   { viewer.entities.remove(meBeam);   meBeam   = null; }
     }
 
     function stopFlyMe() {
