@@ -1428,8 +1428,18 @@
         if (!r.ok) return;
         const remote = await r.json();
         const local = loadConfig();
+        // If the server has no record of us yet but we have local
+        // settings from before the /config endpoint existed, push
+        // them up now so the next device sees them.
+        const serverEmpty = !remote || Object.keys(remote).length === 0;
+        if (serverEmpty) {
+          if (local && (local.ionToken || local.apiKey || local.homeLat != null)) {
+            pushRemoteConfig();
+          }
+          return;
+        }
         let changed = false;
-        for (const k of ["ionToken", "apiKey", "homeLat", "homeLon", "parents"]) {
+        for (const k of ["ionToken", "apiKey", "homeLat", "homeLon", "parents", "autoFollow"]) {
           if (k in remote && remote[k] !== local[k]) {
             local[k] = remote[k];
             changed = true;
@@ -1438,7 +1448,6 @@
         if (changed) {
           saveConfig(local);
           toast("Settings synced from your account", "reload to apply");
-          // The autoFollow preference may have just arrived — honour it.
           if (typeof window.__restartAutoFollow === "function") {
             window.__restartAutoFollow();
           }
