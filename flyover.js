@@ -1691,6 +1691,286 @@
     updateSyncVisibility();
     window.addEventListener("storage", updateSyncVisibility);
 
+    // ============================================================
+    //  Time Machine — import & replay Google Timeline trips
+    // ============================================================
+    // IndexedDB keeps the dataset (one export can be tens of MB —
+    // too big for localStorage). One object store, one trip per row.
+    const TM_DB = "flyover-tm", TM_STORE = "trips";
+    function tmOpenDb() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(TM_DB, 1);
+        req.onupgradeneeded = () => {
+          req.result.createObjectStore(TM_STORE, { keyPath: "id" });
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+    async function tmPutTrips(trips) {
+      const db = await tmOpenDb();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(TM_STORE, "readwrite");
+        const s = tx.objectStore(TM_STORE);
+        for (const t of trips) s.put(t);
+        tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
+      });
+    }
+    async function tmListTrips() {
+      const db = await tmOpenDb();
+      return new Promise((resolve, reject) => {
+        const out = [];
+        const tx = db.transaction(TM_STORE, "readonly");
+        tx.objectStore(TM_STORE).openCursor().onsuccess = (e) => {
+          const cur = e.target.result;
+          if (cur) { out.push(cur.value); cur.continue(); } else {
+            out.sort((a, b) => b.startTime - a.startTime);
+            resolve(out);
+          }
+        };
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+    async function tmDeleteTrip(id) {
+      const db = await tmOpenDb();
+      return new Promise((resolve) => {
+        const tx = db.transaction(TM_STORE, "readwrite");
+        tx.objectStore(TM_STORE).delete(id);
+        tx.oncomplete = resolve;
+      });
+    }
+
+    // ---- Parsers ----
+    // Google exports come in several shapes; we recognise the two
+    // most common. Each parser yields the same `rawTrip` shape:
+    //   { id, startTime, endTime, kind, points:[{t,lat,lon}] }
+    function parsePoint(p) {
+      // "geo:55.6761,12.5683" or {latE7, lngE7} or {lat, lng}
+      if (!p) return null;
+      if (typeof p === "string" && p.startsWith("geo:")) {
+        const [la, lo] = p.slice(4).split(",").map(parseFloat);
+        return isFinite(la) && isFinite(lo) ? { lat: la, lon: lo } : null;
+      }
+      if (typeof p.latE7 === "number")
+        return { lat: p.latE7 / 1e7, lon: (p.lngE7 ?? p.longitudeE7) / 1e7 };
+      if (typeof p.latitudeE7 === "number")
+        return { lat: p.latitudeE7 / 1e7, lon: p.longitudeE7 / 1e7 };
+      if (typeof p.lat === "number") return { lat: p.lat, lon: p.lng ?? p.lon };
+      return null;
+    }
+    const KIND_ICON = {
+      DRIVING: "🚗", IN_PASSENGER_VEHICLE: "🚗", IN_VEHICLE: "🚗",
+      WALKING: "🚶", ON_FOOT: "🚶",
+      CYCLING: "🚴", RUNNING: "🏃",
+      IN_BUS: "🚌", IN_TRAIN: "🚆", RAIL: "🚆",
+      FLYING: "✈", BOATING: "⛵",
+      UNKNOWN_ACTIVITY_TYPE: "📍", OTHER: "📍",
+    };
+
+    function parseTimelineJson(text, sourceLabel) {
+      const data = JSON.parse(text);
+      const trips = [];
+      // --- New on-device format: { semanticSegments: [...] } ---
+      if (Array.isArray(data.semanticSegments)) {
+        for (const seg of data.semanticSegments) {
+          const start = Date.parse(seg.startTime);
+          const end   = Date.parse(seg.endTime);
+          if (!isFinite(start) || !isFinite(end)) continue;
+          const path = seg.timelinePath;
+          if (!Array.isArray(path) || path.length < 2) continue;
+          const points = [];
+          const dt = (end - start) / path.length;
+          path.forEach((pt, i) => {
+            const g = parsePoint(pt.point);
+            if (g) points.push({ t: start + i * dt, lat: g.lat, lon: g.lon });
+          });
+          if (points.length < 2) continue;
+          const kind = (seg.activityType || seg.activity?.topCandidate?.type
+            || seg.activity?.type || "OTHER").toUpperCase();
+          trips.push(makeTrip(points, kind, start, end));
+        }
+      }
+      // --- Classic Semantic Location History: { timelineObjects } ---
+      if (Array.isArray(data.timelineObjects)) {
+        for (const obj of data.timelineObjects) {
+          const seg = obj.activitySegment;
+          if (!seg) continue;
+          const start = Date.parse(seg.duration?.startTimestamp);
+          const end   = Date.parse(seg.duration?.endTimestamp);
+          const waypoints = seg.waypointPath?.waypoints
+                         || seg.simplifiedRawPath?.points
+                         || [];
+          const points = [];
+          const dt = (end - start) / Math.max(1, waypoints.length);
+          waypoints.forEach((w, i) => {
+            const g = parsePoint(w);
+            if (g) points.push({ t: start + i * dt, lat: g.lat, lon: g.lon });
+          });
+          // Also include start/end locations
+          const sloc = parsePoint(seg.startLocation);
+          const eloc = parsePoint(seg.endLocation);
+          if (sloc) points.unshift({ t: start, lat: sloc.lat, lon: sloc.lon });
+          if (eloc) points.push({ t: end, lat: eloc.lat, lon: eloc.lon });
+          if (points.length < 2) continue;
+          trips.push(makeTrip(points, (seg.activityType || "OTHER").toUpperCase(), start, end));
+        }
+      }
+      // --- Classic Records.json: { locations: [{latitudeE7,...,timestamp}] } ---
+      if (Array.isArray(data.locations)) {
+        // Break the raw stream into trips separated by > 15-min gaps
+        const sorted = data.locations.slice().sort((a, b) =>
+          Date.parse(a.timestamp) - Date.parse(b.timestamp));
+        let cur = [];
+        const flush = () => {
+          if (cur.length > 10) {
+            const t0 = cur[0].t, t1 = cur[cur.length - 1].t;
+            trips.push(makeTrip(cur, "OTHER", t0, t1));
+          }
+          cur = [];
+        };
+        for (const l of sorted) {
+          const g = parsePoint(l);
+          const t = Date.parse(l.timestamp);
+          if (!g || !isFinite(t)) continue;
+          if (cur.length && t - cur[cur.length - 1].t > 15 * 60_000) flush();
+          cur.push({ t, lat: g.lat, lon: g.lon });
+        }
+        flush();
+      }
+      return trips;
+    }
+
+    function makeTrip(points, kind, startTime, endTime) {
+      // Downsample to ≤ 300 points so IndexedDB rows stay small
+      const MAX_PTS = 300;
+      if (points.length > MAX_PTS) {
+        const step = points.length / MAX_PTS;
+        const slim = [];
+        for (let i = 0; i < points.length; i += step) slim.push(points[Math.floor(i)]);
+        slim[slim.length - 1] = points[points.length - 1];
+        points = slim;
+      }
+      // Distance
+      let distM = 0;
+      for (let i = 1; i < points.length; i++) {
+        distM += haversine(points[i-1].lat, points[i-1].lon, points[i].lat, points[i].lon);
+      }
+      return {
+        id: "trip_" + startTime + "_" + Math.round(points[0].lat * 1e4),
+        startTime, endTime, kind, points, distanceM: Math.round(distM),
+      };
+    }
+
+    // ---- UI ----
+    const tmPanel = $("tmPanel");
+    const tmDrop = $("tmDrop");
+    const tmFile = $("tmFile");
+    const tmList = $("tmList");
+    const tmStatus = $("tmStatus");
+
+    $("timeBtn").addEventListener("click", async () => {
+      tmPanel.hidden = false;
+      await renderTmList();
+    });
+    $("tmClose").addEventListener("click", () => { tmPanel.hidden = true; });
+    tmPanel.addEventListener("click", (e) => { if (e.target === tmPanel) tmPanel.hidden = true; });
+
+    tmDrop.addEventListener("dragover", (e) => { e.preventDefault(); tmDrop.classList.add("drag"); });
+    tmDrop.addEventListener("dragleave", () => tmDrop.classList.remove("drag"));
+    tmDrop.addEventListener("drop", (e) => {
+      e.preventDefault(); tmDrop.classList.remove("drag");
+      handleFiles(e.dataTransfer.files);
+    });
+    tmFile.addEventListener("change", () => handleFiles(tmFile.files));
+
+    async function handleFiles(files) {
+      tmStatus.textContent = "Reading…";
+      let totalTrips = 0, errs = 0;
+      for (const f of files) {
+        if (!/\.json$/i.test(f.name)) { errs++; continue; }
+        try {
+          const txt = await f.text();
+          const trips = parseTimelineJson(txt, f.name);
+          if (trips.length) await tmPutTrips(trips);
+          totalTrips += trips.length;
+        } catch (e) {
+          console.warn("tm parse failed", e);
+          errs++;
+        }
+      }
+      tmStatus.textContent = `Imported ${totalTrips} trip${totalTrips === 1 ? "" : "s"}` +
+        (errs ? ` · ${errs} file(s) failed` : "");
+      await renderTmList();
+    }
+
+    function fmtWhen(ms) {
+      const d = new Date(ms);
+      return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })
+        + " · " + d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    }
+    function fmtDur(ms) {
+      const m = Math.round(ms / 60_000);
+      if (m < 60) return m + " min";
+      return (m / 60).toFixed(1) + " h";
+    }
+    function fmtDist(m) {
+      if (m < 1000) return m + " m";
+      return (m / 1000).toFixed(1) + " km";
+    }
+
+    async function renderTmList() {
+      const trips = await tmListTrips();
+      if (!trips.length) {
+        tmList.innerHTML = `<div style="opacity:.55;font-size:11px;padding:10px 4px;">No trips yet — drop a Timeline file above.</div>`;
+        return;
+      }
+      tmList.innerHTML = trips.slice(0, 200).map((t) => `
+        <div class="tm-trip" data-id="${t.id}">
+          <span class="kind">${KIND_ICON[t.kind] || KIND_ICON.OTHER}</span>
+          <div class="meta">
+            <div class="when">${fmtWhen(t.startTime)}</div>
+            <div class="stats">${fmtDist(t.distanceM)} · ${fmtDur(t.endTime - t.startTime)} · ${t.points.length} pts</div>
+          </div>
+          <button class="play" data-id="${t.id}">▶ replay</button>
+          <button class="rm" data-id="${t.id}">×</button>
+        </div>`).join("");
+    }
+
+    tmList.addEventListener("click", async (e) => {
+      const play = e.target.closest("button.play");
+      const rm   = e.target.closest("button.rm");
+      if (play) {
+        const id = play.dataset.id;
+        const trips = await tmListTrips();
+        const t = trips.find((x) => x.id === id);
+        if (!t) return;
+        // Convert to the shape the existing replay loop expects.
+        replayData = t.points.map((p, i, arr) => {
+          const prev = arr[i - 1] || p;
+          const h = i ? bearingDeg(prev.lat, prev.lon, p.lat, p.lon) : 0;
+          const dt = i ? (p.t - prev.t) / 1000 : 1;
+          const d = i ? haversine(prev.lat, prev.lon, p.lat, p.lon) : 0;
+          const s = dt > 0 ? d / dt : 20;
+          return { t: p.t, la: p.lat, lo: p.lon, al: 400, h, s };
+        });
+        replayActive = true;
+        replayStartReal = performance.now();
+        replayStartTrip = t.points[0].t;
+        craft.lat = t.points[0].lat;
+        craft.lon = t.points[0].lon;
+        craft.alt = 400;
+        craft.heading = 0; craft.speed = 25;
+        $("replay").hidden = false;
+        $("replayLabel").textContent =
+          `Time machine · ${new Date(t.startTime).toLocaleDateString()} · ${fmtDist(t.distanceM)}`;
+        tmPanel.hidden = true;
+        toast("Time machine", fmtWhen(t.startTime));
+      } else if (rm) {
+        await tmDeleteTrip(rm.dataset.id);
+        await renderTmList();
+      }
+    });
+
     // -- "I'm feeling lucky": warp to a random scenic place ----
     const LUCKY_POIS = [
       // Europe

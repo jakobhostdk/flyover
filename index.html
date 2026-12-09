@@ -530,6 +530,77 @@
     .plane-toggle.off { opacity: 0.35; background: rgba(251, 245, 232, 0.5); }
     .plane-toggle:active { transform: translateY(1px); box-shadow: 0 1px 0 var(--ink); }
 
+    .time-btn {
+      width: 30px; height: 30px; border-radius: 50%;
+      background: rgba(251, 245, 232, 0.9);
+      border: 1px solid rgba(14, 59, 67, 0.4);
+      color: var(--ink); font-size: 14px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 2px 0 var(--ink);
+    }
+    .time-btn:active { transform: translateY(1px); box-shadow: 0 1px 0 var(--ink); }
+
+    /* ---------- Time Machine panel ---------- */
+    .tm-panel {
+      position: fixed; inset: 0; z-index: 90;
+      background: rgba(14, 59, 67, 0.65);
+      backdrop-filter: blur(4px);
+      display: flex; align-items: center; justify-content: center;
+      padding: 16px; overflow: auto;
+    }
+    .tm-panel[hidden] { display: none; }
+    .tm-card {
+      background: var(--paper); border: 1.5px solid var(--ink);
+      border-radius: 14px; padding: 18px 22px;
+      width: 520px; max-width: 100%; max-height: calc(100dvh - 32px);
+      overflow-y: auto; overscroll-behavior: contain;
+      box-shadow: 0 6px 0 var(--ink), 0 30px 60px -16px rgba(0,0,0,0.45);
+    }
+    .tm-head { display: flex; align-items: center; justify-content: space-between; }
+    .tm-card h3 {
+      margin: 0; font-family: "Fraunces", serif; font-style: italic;
+      font-weight: 500; font-size: 22px; letter-spacing: -0.01em;
+    }
+    .tm-close {
+      background: transparent; border: none;
+      font-size: 22px; color: var(--ink); cursor: pointer; opacity: 0.6;
+    }
+    .tm-close:hover { opacity: 1; }
+    .tm-tagline { margin: 2px 0 14px; font-size: 11.5px; opacity: 0.7; }
+    .tm-drop {
+      display: block; width: 100%;
+      border: 1.5px dashed rgba(14,59,67,0.35); border-radius: 10px;
+      padding: 18px 12px; text-align: center;
+      font-family: "DM Mono", monospace; font-size: 11px;
+      color: var(--ink-soft); cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .tm-drop.drag { background: rgba(224,122,60,0.1); border-color: var(--rust); color: var(--ink); }
+    .tm-drop code { background: rgba(14,59,67,0.08); padding: 0 4px; border-radius: 3px; }
+    .tm-drop u { color: var(--rust); }
+    .tm-status { margin: 10px 0 6px; font-size: 11px; opacity: 0.75; min-height: 16px; }
+    .tm-list { display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow-y: auto; }
+    .tm-trip {
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 10px;
+      background: rgba(251, 245, 232, 0.9);
+      border: 1px solid rgba(14,59,67,0.15);
+      border-radius: 8px;
+    }
+    .tm-trip .kind { font-size: 16px; width: 20px; text-align: center; }
+    .tm-trip .meta { flex: 1; font-size: 11px; line-height: 1.4; }
+    .tm-trip .meta .when { font-family: "Fraunces", serif; font-style: italic; font-size: 13px; }
+    .tm-trip .meta .stats { opacity: 0.6; font-family: "DM Mono", monospace; font-size: 10px; }
+    .tm-trip .play, .tm-trip .rm {
+      padding: 5px 10px; border-radius: 6px;
+      font-family: "DM Mono", monospace; font-size: 10px;
+      text-transform: uppercase; letter-spacing: 0.1em;
+      cursor: pointer; border: 1px solid var(--ink);
+    }
+    .tm-trip .play { background: var(--rust); color: var(--paper); }
+    .tm-trip .rm   { background: transparent; color: var(--ink); opacity: 0.55; }
+    .tm-trip .rm:hover { opacity: 1; background: rgba(199,76,76,0.14); border-color: #c74c4c; color: #c74c4c; }
+
     @media (hover: none) and (pointer: coarse) and (max-width: 500px) {
       /* On phone the course card dominates the top — park the tools
          along the bottom-left above the touch pads instead. */
@@ -1227,6 +1298,23 @@
     <button id="lucky" class="lucky-float" title="Warp to a random scenic place on Earth">🎲 Lucky</button>
     <input id="warpFloat" class="warp-float" type="text" placeholder="warp to address…" autocomplete="off" />
     <button id="planeToggle" class="plane-toggle" title="Show / hide the plane">✈</button>
+    <button id="timeBtn" class="time-btn" title="Time machine — replay a Google Timeline trip">⏱</button>
+  </div>
+
+  <div class="tm-panel" id="tmPanel" hidden>
+    <div class="tm-card">
+      <div class="tm-head">
+        <h3>Time machine</h3>
+        <button id="tmClose" class="tm-close">×</button>
+      </div>
+      <p class="tm-tagline">Import your Google Timeline export and fly any old trip.</p>
+      <label class="tm-drop" id="tmDrop">
+        <input type="file" id="tmFile" accept=".json,.zip,application/json" multiple hidden />
+        <span>Drop a <code>Timeline.json</code> / <code>Records.json</code> here, or <u>choose file</u></span>
+      </label>
+      <div class="tm-status" id="tmStatus"></div>
+      <div class="tm-list" id="tmList"></div>
+    </div>
   </div>
 
   <button id="flyAround" class="fly-around" hidden>
@@ -1375,6 +1463,6 @@
   <script>
     window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/';
   </script>
-  <script src="./flyover.js?v=58"></script>
+  <script src="./flyover.js?v=59"></script>
 </body>
 </html>
