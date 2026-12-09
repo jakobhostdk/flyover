@@ -1995,27 +1995,34 @@
         const trips = await tmListTrips();
         const t = trips.find((x) => x.id === id);
         if (!t) return;
-        // Convert to the shape the existing replay loop expects.
+        // Playback is compressed so a 1-hour trip finishes in ~2 min,
+        // and the HUD speed roughly matches what the sprite does.
+        const SPEEDUP = 30;
+        const t0 = t.points[0].t;
         replayData = t.points.map((p, i, arr) => {
           const prev = arr[i - 1] || p;
           const h = i ? bearingDeg(prev.lat, prev.lon, p.lat, p.lon) : 0;
           const dt = i ? (p.t - prev.t) / 1000 : 1;
           const d = i ? haversine(prev.lat, prev.lon, p.lat, p.lon) : 0;
-          const s = dt > 0 ? d / dt : 20;
-          return { t: p.t, la: p.lat, lo: p.lon, al: 400, h, s };
+          const s = (dt > 0 ? d / dt : 20) * SPEEDUP;
+          return {
+            t: t0 + (p.t - t0) / SPEEDUP,
+            la: p.lat, lo: p.lon, al: 400, h, s,
+          };
         });
         replayActive = true;
         replayStartReal = performance.now();
-        replayStartTrip = t.points[0].t;
-        craft.lat = t.points[0].lat;
-        craft.lon = t.points[0].lon;
+        replayStartTrip = replayData[0].t;
+        craft.lat = replayData[0].la;
+        craft.lon = replayData[0].lo;
         craft.alt = 400;
-        craft.heading = 0; craft.speed = 25;
+        craft.heading = replayData[1] ? replayData[1].h : 0;
+        craft.speed = replayData[0].s || 25;
         $("replay").hidden = false;
         $("replayLabel").textContent =
-          `Time machine · ${new Date(t.startTime).toLocaleDateString()} · ${fmtDist(t.distanceM)}`;
+          `Time machine · ${new Date(t.startTime).toLocaleDateString()} · ${fmtDist(t.distanceM)} · ${SPEEDUP}×`;
         tmPanel.hidden = true;
-        toast("Time machine", fmtWhen(t.startTime));
+        toast("Time machine · " + SPEEDUP + "×", fmtWhen(t.startTime));
       } else if (rm) {
         await tmDeleteTrip(rm.dataset.id);
         await renderTmList();
