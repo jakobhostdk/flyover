@@ -1873,6 +1873,12 @@
       await renderTmList();
     });
     $("tmClose").addEventListener("click", () => { tmPanel.hidden = true; });
+    $("tmHelpLink").addEventListener("click", (e) => {
+      e.preventDefault();
+      const d = $("tmHelp");
+      d.open = !d.open;
+      if (d.open) d.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
     tmPanel.addEventListener("click", (e) => { if (e.target === tmPanel) tmPanel.hidden = true; });
 
     tmDrop.addEventListener("dragover", (e) => { e.preventDefault(); tmDrop.classList.add("drag"); });
