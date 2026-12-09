@@ -1691,6 +1691,103 @@
     updateSyncVisibility();
     window.addEventListener("storage", updateSyncVisibility);
 
+    // -- "I'm feeling lucky": warp to a random scenic place ----
+    const LUCKY_POIS = [
+      // Europe
+      { name: "Eiffel Tower, Paris",                 lat: 48.8584, lon:  2.2945 },
+      { name: "Colosseum, Rome",                     lat: 41.8902, lon: 12.4922 },
+      { name: "Venice, Piazza San Marco",            lat: 45.4340, lon: 12.3388 },
+      { name: "Mont Saint-Michel",                   lat: 48.6361, lon: -1.5115 },
+      { name: "Santorini, Oia",                      lat: 36.4618, lon: 25.3753 },
+      { name: "Meteora, Greece",                     lat: 39.7217, lon: 21.6306 },
+      { name: "Plitvice Lakes, Croatia",             lat: 44.8654, lon: 15.5820 },
+      { name: "Hallstatt, Austria",                  lat: 47.5622, lon: 13.6493 },
+      { name: "Matterhorn, Zermatt",                 lat: 45.9763, lon:  7.6586 },
+      { name: "Lauterbrunnen Valley, Switzerland",   lat: 46.5942, lon:  7.9086 },
+      { name: "Preikestolen, Norway",                lat: 58.9864, lon:  6.1900 },
+      { name: "Lofoten Islands, Reine",              lat: 67.9321, lon: 13.0872 },
+      { name: "Jökulsárlón Glacier Lagoon",          lat: 64.0784, lon: -16.2306 },
+      { name: "Geysir, Iceland",                     lat: 64.3104, lon: -20.3011 },
+      { name: "Stonehenge",                          lat: 51.1789, lon: -1.8262 },
+      { name: "Edinburgh Castle",                    lat: 55.9486, lon: -3.1999 },
+      { name: "Cliffs of Moher, Ireland",            lat: 52.9715, lon: -9.4309 },
+      { name: "Dubrovnik Old Town",                  lat: 42.6411, lon: 18.1086 },
+      { name: "Cinque Terre, Vernazza",              lat: 44.1350, lon:  9.6840 },
+      { name: "Alhambra, Granada",                   lat: 37.1761, lon: -3.5881 },
+
+      // Middle East + Africa
+      { name: "Petra, Jordan",                       lat: 30.3285, lon: 35.4444 },
+      { name: "Pyramids of Giza",                    lat: 29.9792, lon: 31.1342 },
+      { name: "Cappadocia balloon valley",           lat: 38.6431, lon: 34.8289 },
+      { name: "Pamukkale terraces",                  lat: 37.9205, lon: 29.1215 },
+      { name: "Hagia Sophia, Istanbul",              lat: 41.0086, lon: 28.9802 },
+      { name: "Burj Khalifa, Dubai",                 lat: 25.1972, lon: 55.2744 },
+      { name: "Table Mountain, Cape Town",           lat: -33.9628, lon: 18.4098 },
+      { name: "Victoria Falls",                      lat: -17.9243, lon: 25.8572 },
+      { name: "Sossusvlei dunes, Namibia",           lat: -24.7297, lon: 15.3323 },
+      { name: "Lalibela rock churches",              lat: 12.0308, lon: 39.0473 },
+      { name: "Avenue of the Baobabs, Madagascar",   lat: -20.2510, lon: 44.4181 },
+      { name: "Serengeti plains",                    lat: -2.3333, lon: 34.8333 },
+
+      // Asia
+      { name: "Taj Mahal, Agra",                     lat: 27.1751, lon: 78.0421 },
+      { name: "Varanasi Ghats",                      lat: 25.3176, lon: 83.0094 },
+      { name: "Angkor Wat",                          lat: 13.4125, lon: 103.8670 },
+      { name: "Halong Bay, Vietnam",                 lat: 20.9101, lon: 107.1839 },
+      { name: "Bagan, Myanmar",                      lat: 21.1717, lon: 94.8574 },
+      { name: "Mount Fuji",                          lat: 35.3606, lon: 138.7274 },
+      { name: "Fushimi Inari, Kyoto",                lat: 34.9671, lon: 135.7727 },
+      { name: "Great Wall at Mutianyu",              lat: 40.4319, lon: 116.5704 },
+      { name: "Li River, Guilin",                    lat: 25.2707, lon: 110.2854 },
+      { name: "Zhangjiajie Pillars",                 lat: 29.3258, lon: 110.4413 },
+      { name: "Everest Base Camp (South)",           lat: 28.0025, lon: 86.8528 },
+      { name: "Potala Palace, Lhasa",                lat: 29.6579, lon: 91.1170 },
+      { name: "Bali, Tegalalang rice terraces",      lat: -8.4322, lon: 115.2779 },
+      { name: "Maldives atolls",                     lat:  3.2028, lon: 73.2207 },
+      { name: "Phi Phi Islands, Thailand",           lat:  7.7407, lon: 98.7784 },
+
+      // Oceania
+      { name: "Sydney Opera House",                  lat: -33.8568, lon: 151.2153 },
+      { name: "Uluru",                               lat: -25.3444, lon: 131.0369 },
+      { name: "Great Barrier Reef, Whitsundays",     lat: -20.2714, lon: 148.7180 },
+      { name: "Twelve Apostles, Victoria",           lat: -38.6639, lon: 143.1050 },
+      { name: "Milford Sound, New Zealand",          lat: -44.6411, lon: 167.8977 },
+      { name: "Mount Cook / Aoraki",                 lat: -43.5950, lon: 170.1418 },
+      { name: "Bora Bora",                           lat: -16.5004, lon: -151.7415 },
+
+      // Americas
+      { name: "Grand Canyon, South Rim",             lat: 36.0544, lon: -112.1401 },
+      { name: "Yosemite Valley",                     lat: 37.7459, lon: -119.5936 },
+      { name: "Yellowstone, Grand Prismatic",        lat: 44.5253, lon: -110.8382 },
+      { name: "Monument Valley",                     lat: 36.9980, lon: -110.0985 },
+      { name: "Antelope Canyon",                     lat: 36.8619, lon: -111.3743 },
+      { name: "Zion Canyon",                         lat: 37.2982, lon: -113.0263 },
+      { name: "Niagara Falls",                       lat: 43.0828, lon: -79.0742 },
+      { name: "Manhattan skyline, Empire State",     lat: 40.7484, lon: -73.9857 },
+      { name: "Golden Gate Bridge",                  lat: 37.8199, lon: -122.4783 },
+      { name: "Hollywood sign",                      lat: 34.1341, lon: -118.3215 },
+      { name: "Lake Louise, Banff",                  lat: 51.4254, lon: -116.1773 },
+      { name: "Denali, Alaska",                      lat: 63.0695, lon: -151.0074 },
+      { name: "Havana Malecón",                      lat: 23.1419, lon: -82.3715 },
+      { name: "Tikal, Guatemala",                    lat: 17.2220, lon: -89.6237 },
+      { name: "Chichén Itzá",                        lat: 20.6843, lon: -88.5678 },
+      { name: "Machu Picchu",                        lat: -13.1631, lon: -72.5450 },
+      { name: "Nazca Lines",                         lat: -14.7390, lon: -75.1300 },
+      { name: "Salar de Uyuni",                      lat: -20.1338, lon: -67.4891 },
+      { name: "Iguazu Falls",                        lat: -25.6953, lon: -54.4367 },
+      { name: "Christ the Redeemer, Rio",            lat: -22.9519, lon: -43.2105 },
+      { name: "Perito Moreno Glacier",               lat: -50.4800, lon: -73.0300 },
+      { name: "Torres del Paine",                    lat: -50.9423, lon: -73.4068 },
+      { name: "Galápagos, Santa Cruz",               lat: -0.7416, lon: -90.3100 },
+      { name: "Easter Island moai",                  lat: -27.1127, lon: -109.3497 },
+    ];
+
+    $("lucky").addEventListener("click", () => {
+      const p = LUCKY_POIS[Math.floor(Math.random() * LUCKY_POIS.length)];
+      warpTo(p.lat, p.lon, 500);
+      toast("🎲 " + p.name, "feeling lucky");
+    });
+
     // -- "Fly over me": device GPS → orbit around moving point -
     const BLUE_PIN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="42" viewBox="0 0 28 42">
       <ellipse cx="14" cy="40" rx="6" ry="2" fill="rgba(0,0,0,0.3)"/>
