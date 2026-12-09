@@ -1202,7 +1202,7 @@
     // main loop. The user keeps full control over what's queued.
 
     // -- Warp to address (Nominatim) ---------------------------
-    const warpEl = $("warp");
+    const warpEl = $("warpFloat");
     async function geocode(query) {
       const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`;
       const r = await fetch(url, { headers: { "Accept-Language": "en,da" } });
@@ -1787,6 +1787,21 @@
       warpTo(p.lat, p.lon, 500);
       toast("🎲 " + p.name, "feeling lucky");
     });
+
+    // -- Plane visibility toggle --------------------------------
+    const planeToggleBtn = $("planeToggle");
+    let planeVisible = localStorage.getItem("flyover.planeVisible") !== "false";
+    function applyPlaneVisibility() {
+      craftEntity.show = planeVisible;
+      planeToggleBtn.classList.toggle("off", !planeVisible);
+      planeToggleBtn.title = planeVisible ? "Hide the plane" : "Show the plane";
+    }
+    planeToggleBtn.addEventListener("click", () => {
+      planeVisible = !planeVisible;
+      localStorage.setItem("flyover.planeVisible", String(planeVisible));
+      applyPlaneVisibility();
+    });
+    applyPlaneVisibility();
 
     // -- "Fly over me": device GPS → orbit around moving point -
     const BLUE_PIN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="42" viewBox="0 0 28 42">

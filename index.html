@@ -482,10 +482,15 @@
     }
     .hint em { color: var(--rust-soft); font-style: italic; font-family: "Fraunces", serif; letter-spacing: 0; text-transform: none; font-size: 11px; }
 
-    /* ---------- Always-visible Lucky button ---------- */
-    .lucky-float {
+    /* ---------- Always-visible floating tools (top-left row) ---- */
+    .float-tools {
       position: absolute; top: 72px; left: 26px;
       z-index: 30;
+      display: flex; align-items: center; gap: 6px;
+      flex-wrap: wrap;
+      max-width: calc(100% - 52px);
+    }
+    .lucky-float {
       background: var(--rust); color: var(--paper);
       border: 1.5px solid var(--ink); border-radius: 999px;
       padding: 6px 14px;
@@ -496,18 +501,49 @@
       transition: transform 0.1s, box-shadow 0.1s;
     }
     .lucky-float:hover { background: var(--rust-soft); }
-    .lucky-float:active {
-      transform: translateY(2px);
-      box-shadow: 0 2px 0 var(--ink);
+    .lucky-float:active { transform: translateY(2px); box-shadow: 0 2px 0 var(--ink); }
+
+    .warp-float {
+      width: 220px; padding: 7px 12px;
+      background: rgba(251, 245, 232, 0.9);
+      border: 1px solid rgba(14, 59, 67, 0.4);
+      border-radius: 999px;
+      font-family: "DM Mono", monospace; font-size: 11px;
+      color: var(--ink); outline: none;
+      backdrop-filter: blur(6px);
+      transition: border-color 0.15s, box-shadow 0.15s;
     }
+    .warp-float::placeholder { font-style: italic; opacity: 0.55; }
+    .warp-float:focus { border-color: var(--rust); box-shadow: 0 0 0 3px rgba(224,122,60,0.18); }
+    .warp-float.loading { background: rgba(224,122,60,0.2); }
+    .warp-float.error { border-color: #c74c4c; box-shadow: 0 0 0 3px rgba(199,76,76,0.18); }
+
+    .plane-toggle {
+      width: 30px; height: 30px; border-radius: 50%;
+      background: rgba(251, 245, 232, 0.9);
+      border: 1px solid rgba(14, 59, 67, 0.4);
+      color: var(--ink); font-size: 14px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 2px 0 var(--ink);
+      transition: transform 0.1s, box-shadow 0.1s, opacity 0.2s;
+    }
+    .plane-toggle.off { opacity: 0.35; background: rgba(251, 245, 232, 0.5); }
+    .plane-toggle:active { transform: translateY(1px); box-shadow: 0 1px 0 var(--ink); }
+
     @media (hover: none) and (pointer: coarse) and (max-width: 500px) {
-      /* On phone, the course card eats the whole top area — park it
-         at the bottom-left above the touch pads instead. */
-      .lucky-float { top: auto; bottom: 94px; left: 14px;
-                     font-size: 9px; padding: 5px 10px; letter-spacing: 0.15em; }
+      /* On phone the course card dominates the top — park the tools
+         along the bottom-left above the touch pads instead. */
+      .float-tools {
+        top: auto; bottom: 94px; left: 14px;
+        max-width: calc(100% - 28px);
+        gap: 4px;
+      }
+      .lucky-float { font-size: 9px; padding: 5px 10px; letter-spacing: 0.15em; }
+      .warp-float  { width: 150px; font-size: 10px; padding: 5px 10px; }
+      .plane-toggle { width: 28px; height: 28px; font-size: 13px; }
     }
     @media (hover: none) and (pointer: coarse) and (max-height: 450px) and (orientation: landscape) {
-      .lucky-float { top: auto; bottom: 70px; left: 14px; }
+      .float-tools { top: auto; bottom: 70px; left: 14px; }
     }
 
     /* ---------- "Fly around me" primary button ---------- */
@@ -1116,7 +1152,6 @@
       <h3>Course <span class="count" id="wpCount">0 pts</span></h3>
       <ul id="wpList"></ul>
       <button class="add" id="addWp">+ Drop a waypoint</button>
-      <input class="warp" id="warp" type="text" placeholder="warp to address…" autocomplete="off" />
       <input class="warp poi" id="poi" type="text" placeholder="road trip: unesco within 100km" autocomplete="off" title="Try: unesco · castle · church · museum · lighthouse · ruins · waterfall · viewpoint · mountain · windmill (+ 'within Nkm')" />
       <div class="chips" id="chips">
         <button data-q="unesco within 50km"     title="World Heritage sites">unesco 50</button>
@@ -1188,7 +1223,11 @@
     </div>
   </div>
 
-  <button id="lucky" class="lucky-float" title="Warp to a random scenic place on Earth">🎲 Lucky</button>
+  <div class="float-tools">
+    <button id="lucky" class="lucky-float" title="Warp to a random scenic place on Earth">🎲 Lucky</button>
+    <input id="warpFloat" class="warp-float" type="text" placeholder="warp to address…" autocomplete="off" />
+    <button id="planeToggle" class="plane-toggle" title="Show / hide the plane">✈</button>
+  </div>
 
   <button id="flyAround" class="fly-around" hidden>
     <span id="flyAroundIcon">✈</span>
@@ -1336,6 +1375,6 @@
   <script>
     window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/';
   </script>
-  <script src="./flyover.js?v=57"></script>
+  <script src="./flyover.js?v=58"></script>
 </body>
 </html>
