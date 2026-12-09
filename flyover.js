@@ -1752,11 +1752,25 @@
     // most common. Each parser yields the same `rawTrip` shape:
     //   { id, startTime, endTime, kind, points:[{t,lat,lon}] }
     function parsePoint(p) {
-      // "geo:55.6761,12.5683" or {latE7, lngE7} or {lat, lng}
+      // Accepted shapes:
+      //   "geo:55.67,12.44"                   — old Takeout URI
+      //   "55.6721585°, 12.441153°"           — new on-device Timeline
+      //   {latE7, lngE7} / {latitudeE7, longitudeE7}
+      //   {lat, lng} / {lat, lon}
       if (!p) return null;
-      if (typeof p === "string" && p.startsWith("geo:")) {
-        const [la, lo] = p.slice(4).split(",").map(parseFloat);
-        return isFinite(la) && isFinite(lo) ? { lat: la, lon: lo } : null;
+      if (typeof p === "string") {
+        if (p.startsWith("geo:")) {
+          const [la, lo] = p.slice(4).split(",").map(parseFloat);
+          return isFinite(la) && isFinite(lo) ? { lat: la, lon: lo } : null;
+        }
+        // Loose match: two signed decimals separated by a comma, °
+        // and whitespace allowed anywhere.
+        const m = p.match(/(-?\d+\.?\d*)\s*°?\s*,\s*(-?\d+\.?\d*)\s*°?/);
+        if (m) {
+          const la = parseFloat(m[1]), lo = parseFloat(m[2]);
+          return isFinite(la) && isFinite(lo) ? { lat: la, lon: lo } : null;
+        }
+        return null;
       }
       if (typeof p.latE7 === "number")
         return { lat: p.latE7 / 1e7, lon: (p.lngE7 ?? p.longitudeE7) / 1e7 };
@@ -1797,10 +1811,14 @@
           const path = seg.timelinePath;
           if (!Array.isArray(path) || path.length < 2) continue;
           const points = [];
-          const dt = (end - start) / path.length;
+          const segDur = end - start;
           path.forEach((pt, i) => {
             const g = parsePoint(pt.point);
-            if (g) points.push({ t: start + i * dt, lat: g.lat, lon: g.lon });
+            if (!g) return;
+            // Prefer the per-point timestamp if supplied; otherwise
+            // linearly space across the segment.
+            const ts = pt.time ? Date.parse(pt.time) : start + (i / path.length) * segDur;
+            points.push({ t: isFinite(ts) ? ts : start + i * 1000, lat: g.lat, lon: g.lon });
           });
           if (points.length < 2) continue;
           const kind = (seg.activityType || seg.activity?.topCandidate?.type
