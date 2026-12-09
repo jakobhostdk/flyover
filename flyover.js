@@ -1709,12 +1709,19 @@
     }
     async function tmPutTrips(trips) {
       const db = await tmOpenDb();
-      return new Promise((resolve, reject) => {
-        const tx = db.transaction(TM_STORE, "readwrite");
-        const s = tx.objectStore(TM_STORE);
-        for (const t of trips) s.put(t);
-        tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
-      });
+      // Chunked transactions so a huge import doesn't hit limits
+      const CHUNK = 500;
+      for (let i = 0; i < trips.length; i += CHUNK) {
+        const slice = trips.slice(i, i + CHUNK);
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(TM_STORE, "readwrite");
+          const s = tx.objectStore(TM_STORE);
+          for (const t of slice) s.put(t);
+          tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
+        });
+        if (tmStatus) tmStatus.textContent = `Saving… ${Math.min(i + CHUNK, trips.length)} / ${trips.length}`;
+        await new Promise((r) => setTimeout(r, 0)); // let the UI breathe
+      }
     }
     async function tmListTrips() {
       const db = await tmOpenDb();
@@ -1767,12 +1774,23 @@
       UNKNOWN_ACTIVITY_TYPE: "📍", OTHER: "📍",
     };
 
-    function parseTimelineJson(text, sourceLabel) {
+    // Only keep trips with real movement; drop sub-500 m drift, and
+    // ultra-short visit-style segments.
+    const MIN_DIST_M = 500;
+    const MIN_DUR_MS = 2 * 60_000;
+
+    async function parseTimelineJson(text, sourceLabel, onProgress) {
       const data = JSON.parse(text);
       const trips = [];
       // --- New on-device format: { semanticSegments: [...] } ---
       if (Array.isArray(data.semanticSegments)) {
-        for (const seg of data.semanticSegments) {
+        const segs = data.semanticSegments;
+        for (let si = 0; si < segs.length; si++) {
+          const seg = segs[si];
+          if (onProgress && (si & 1023) === 0) {
+            onProgress(si, segs.length);
+            await new Promise((r) => setTimeout(r, 0));
+          }
           const start = Date.parse(seg.startTime);
           const end   = Date.parse(seg.endTime);
           if (!isFinite(start) || !isFinite(end)) continue;
@@ -1787,7 +1805,9 @@
           if (points.length < 2) continue;
           const kind = (seg.activityType || seg.activity?.topCandidate?.type
             || seg.activity?.type || "OTHER").toUpperCase();
-          trips.push(makeTrip(points, kind, start, end));
+          const t = makeTrip(points, kind, start, end);
+          if (t.distanceM < MIN_DIST_M && (end - start) < MIN_DUR_MS) continue;
+          trips.push(t);
         }
       }
       // --- Classic Semantic Location History: { timelineObjects } ---
@@ -1890,22 +1910,29 @@
     tmFile.addEventListener("change", () => handleFiles(tmFile.files));
 
     async function handleFiles(files) {
-      tmStatus.textContent = "Reading…";
-      let totalTrips = 0, errs = 0;
+      let totalTrips = 0, errs = 0, errMsg = "";
       for (const f of files) {
-        if (!/\.json$/i.test(f.name)) { errs++; continue; }
+        if (!/\.json$/i.test(f.name)) { errs++; errMsg = "not a .json"; continue; }
         try {
+          tmStatus.textContent = `Reading ${f.name} (${(f.size / 1_048_576).toFixed(1)} MB)…`;
+          await new Promise((r) => setTimeout(r, 0));
           const txt = await f.text();
-          const trips = parseTimelineJson(txt, f.name);
+          tmStatus.textContent = `Parsing ${f.name}…`;
+          await new Promise((r) => setTimeout(r, 0));
+          const trips = await parseTimelineJson(txt, f.name, (i, n) => {
+            tmStatus.textContent = `Parsing ${f.name}… ${Math.round(100 * i / n)}%`;
+          });
+          tmStatus.textContent = `Saving ${trips.length} trips…`;
           if (trips.length) await tmPutTrips(trips);
           totalTrips += trips.length;
         } catch (e) {
           console.warn("tm parse failed", e);
-          errs++;
+          errs++; errMsg = e.message || String(e);
         }
       }
-      tmStatus.textContent = `Imported ${totalTrips} trip${totalTrips === 1 ? "" : "s"}` +
-        (errs ? ` · ${errs} file(s) failed` : "");
+      tmStatus.textContent =
+        `Imported ${totalTrips} trip${totalTrips === 1 ? "" : "s"}` +
+        (errs ? ` · ${errs} file(s) failed (${errMsg})` : "");
       await renderTmList();
     }
 
