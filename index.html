@@ -297,21 +297,6 @@
       background: var(--rust); color: var(--paper);
       border-color: var(--rust); opacity: 1;
     }
-    .waypoints .lucky {
-      margin-top: 5px; width: 100%;
-      background: transparent;
-      border: 1px dashed rgba(224, 122, 60, 0.6); color: var(--rust);
-      padding: 5px; border-radius: 7px;
-      font-family: "DM Mono", monospace; font-size: 9px;
-      text-transform: uppercase; letter-spacing: 0.12em;
-      cursor: pointer; opacity: 0.85;
-      transition: background 0.15s, opacity 0.15s, border-style 0.15s;
-    }
-    .waypoints .lucky:hover {
-      background: var(--rust); color: var(--paper);
-      border-style: solid; opacity: 1;
-    }
-
     .waypoints .flyme {
       margin-top: 5px; width: 100%;
       background: transparent; border: 1px dashed rgba(59, 130, 246, 0.55); color: #2563eb;
@@ -496,6 +481,34 @@
       text-shadow: none;
     }
     .hint em { color: var(--rust-soft); font-style: italic; font-family: "Fraunces", serif; letter-spacing: 0; text-transform: none; font-size: 11px; }
+
+    /* ---------- Always-visible Lucky button ---------- */
+    .lucky-float {
+      position: absolute; top: 72px; left: 26px;
+      z-index: 30;
+      background: var(--rust); color: var(--paper);
+      border: 1.5px solid var(--ink); border-radius: 999px;
+      padding: 6px 14px;
+      font-family: "DM Mono", monospace; font-size: 10px;
+      font-weight: 500; letter-spacing: 0.2em; text-transform: uppercase;
+      cursor: pointer;
+      box-shadow: 0 4px 0 var(--ink);
+      transition: transform 0.1s, box-shadow 0.1s;
+    }
+    .lucky-float:hover { background: var(--rust-soft); }
+    .lucky-float:active {
+      transform: translateY(2px);
+      box-shadow: 0 2px 0 var(--ink);
+    }
+    @media (hover: none) and (pointer: coarse) and (max-width: 500px) {
+      /* On phone, the course card eats the whole top area — park it
+         at the bottom-left above the touch pads instead. */
+      .lucky-float { top: auto; bottom: 94px; left: 14px;
+                     font-size: 9px; padding: 5px 10px; letter-spacing: 0.15em; }
+    }
+    @media (hover: none) and (pointer: coarse) and (max-height: 450px) and (orientation: landscape) {
+      .lucky-float { top: auto; bottom: 70px; left: 14px; }
+    }
 
     /* ---------- "Fly around me" primary button ---------- */
     .fly-around {
@@ -1117,7 +1130,6 @@
         <button data-q="mountain within 100km"  title="Mountain peaks">peaks 100</button>
         <button data-q="waterfall within 100km" title="Waterfalls">waterfalls 100</button>
       </div>
-      <button class="lucky" id="lucky" title="Warp to a random scenic place on Earth">🎲 I'm feeling lucky</button>
       <button class="flyme" id="flyMe" title="Use this device's GPS and orbit around your position">📍 fly over me</button>
       <button class="clearall" id="clearAll" title="Clear every waypoint">✕ clear all</button>
     </div>
@@ -1175,6 +1187,8 @@
       <button class="tp" data-k="ArrowDown" aria-label="descend">▾</button>
     </div>
   </div>
+
+  <button id="lucky" class="lucky-float" title="Warp to a random scenic place on Earth">🎲 Lucky</button>
 
   <button id="flyAround" class="fly-around" hidden>
     <span id="flyAroundIcon">✈</span>
@@ -1322,6 +1336,6 @@
   <script>
     window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/';
   </script>
-  <script src="./flyover.js?v=56"></script>
+  <script src="./flyover.js?v=57"></script>
 </body>
 </html>
