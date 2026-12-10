@@ -1009,13 +1009,55 @@
 
     // Throttled minimap update — Leaflet is cheap but no need for 60 fps
     let lastMiniUpdate = 0;
+    let miniFollowDisabled = false;
+    let miniRouteLayer = null;
+    const miniRouteMarkers = [];
     function updateMinimap(now) {
       if (now - lastMiniUpdate < 120) return;
       lastMiniUpdate = now;
       planeMarker.setLatLng([craft.lat, craft.lon]);
       const el = planeMarker.getElement();
       if (el) el.style.setProperty("--h", craft.heading + "deg");
-      mini.panTo([craft.lat, craft.lon], { animate: false, noMoveStart: true });
+      if (!miniFollowDisabled) {
+        mini.panTo([craft.lat, craft.lon], { animate: false, noMoveStart: true });
+      }
+    }
+
+    // Draw an orange polyline + endpoint pins fitting to the whole trip
+    // box. Used by Time machine → ▶ replay (single trip + holiday block).
+    function miniShowRoute(points) {
+      miniClearRoute();
+      if (!points || points.length < 2) return;
+      const latlngs = points.map((p) => [p.la ?? p.lat, p.lo ?? p.lon]);
+      miniRouteLayer = L.polyline(latlngs, {
+        color: "#E07A3C", weight: 3, opacity: 0.85, interactive: false,
+      }).addTo(mini);
+      const first = latlngs[0], last = latlngs[latlngs.length - 1];
+      // Also find the furthest point from the start — it's usually
+      // the "destination" of a holiday with intermediate stops.
+      let far = first, farD = 0;
+      for (const p of latlngs) {
+        const d = haversine(first[0], first[1], p[0], p[1]);
+        if (d > farD) { farD = d; far = p; }
+      }
+      const addMark = (ll, cls) => {
+        const m = L.marker(ll, {
+          icon: L.divIcon({ className: cls, iconSize: [12, 12], iconAnchor: [6, 6] }),
+          interactive: false, keyboard: false,
+        }).addTo(mini);
+        miniRouteMarkers.push(m);
+      };
+      addMark(first, "mm-start");
+      addMark(far,   "mm-far");
+      addMark(last,  "mm-end");
+      mini.fitBounds(L.latLngBounds(latlngs), { padding: [14, 14], maxZoom: 10 });
+      miniFollowDisabled = true;
+    }
+    function miniClearRoute() {
+      if (miniRouteLayer) { mini.removeLayer(miniRouteLayer); miniRouteLayer = null; }
+      for (const m of miniRouteMarkers) mini.removeLayer(m);
+      miniRouteMarkers.length = 0;
+      miniFollowDisabled = false;
     }
 
     // -- Waypoint photos (Wikipedia geosearch → page images) ---
@@ -2256,6 +2298,7 @@
       $("replayLabel").textContent =
         `Holiday · ${h.name || ""} · ${h.start} → ${h.end} · ${SPEEDUP}×`;
       tmPanel.hidden = true;
+      miniShowRoute(replayData);
       toast(`🏖 Holiday replay (${SPEEDUP}×)`, (h.name || "") + " · " + h.days + "d");
     });
 
@@ -2294,6 +2337,7 @@
         $("replayLabel").textContent =
           `Time machine · ${new Date(t.startTime).toLocaleDateString()} · ${fmtDist(t.distanceM)} · ${SPEEDUP}×`;
         tmPanel.hidden = true;
+        miniShowRoute(replayData);
         toast("Time machine · " + SPEEDUP + "×", fmtWhen(t.startTime));
       } else if (rm) {
         await tmDeleteTrip(rm.dataset.id);
@@ -2722,6 +2766,7 @@
       const u = new URL(location.href);
       u.searchParams.delete("trip");
       history.replaceState({}, "", u.toString());
+      if (typeof miniClearRoute === "function") miniClearRoute();
       toast("Replay ended", "live flight resumed");
     }
     $("replayStop").addEventListener("click", stopReplay);
