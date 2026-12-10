@@ -788,6 +788,51 @@
     }
     .gps-panel button:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
 
+    /* ---------- Trip progress bar (replays) ------------ */
+    .trip-progress {
+      position: absolute; left: 50%; bottom: 82px;
+      transform: translateX(-50%);
+      z-index: 20;
+      background: rgba(251, 245, 232, 0.9);
+      border: 1px solid rgba(14,59,67,0.3);
+      border-radius: 999px;
+      padding: 6px 14px;
+      min-width: 420px; max-width: calc(100% - 40px);
+      box-shadow: 0 3px 10px rgba(0,0,0,0.18);
+      backdrop-filter: blur(6px);
+    }
+    .trip-progress[hidden] { display: none; }
+    .tp-row { display: flex; align-items: center; gap: 10px; }
+    .tp-elapsed, .tp-total {
+      font-family: "DM Mono", monospace; font-size: 10px;
+      color: var(--ink); opacity: 0.75;
+      font-variant-numeric: tabular-nums;
+      min-width: 36px; text-align: center;
+    }
+    .tp-track {
+      position: relative; flex: 1;
+      height: 4px; background: rgba(14,59,67,0.15);
+      border-radius: 2px; overflow: visible;
+      cursor: pointer;
+    }
+    .tp-fill {
+      height: 100%; background: var(--rust);
+      border-radius: 2px; width: 0;
+    }
+    .tp-knob {
+      position: absolute; top: 50%; left: 0;
+      width: 12px; height: 12px; border-radius: 50%;
+      background: var(--rust); border: 1.5px solid var(--ink);
+      transform: translate(-50%, -50%);
+      box-shadow: 0 1px 2px rgba(0,0,0,0.25);
+      transition: transform 0.08s;
+    }
+    .tp-track:hover .tp-knob { transform: translate(-50%, -50%) scale(1.15); }
+    @media (hover: none) and (pointer: coarse) and (max-width: 500px) {
+      .trip-progress { min-width: 0; width: calc(100% - 28px); bottom: 140px; }
+      .tp-elapsed, .tp-total { font-size: 9px; min-width: 30px; }
+    }
+
     /* ---------- Replay mode chip ---------- */
     .replay {
       position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
@@ -1473,6 +1518,14 @@
     </div>
   </div>
 
+  <div class="trip-progress" id="tripProgress" hidden>
+    <div class="tp-row">
+      <span class="tp-elapsed" id="tpElapsed">0:00</span>
+      <div class="tp-track"><div class="tp-fill" id="tpFill"></div><div class="tp-knob" id="tpKnob"></div></div>
+      <span class="tp-total" id="tpTotal">0:00</span>
+    </div>
+  </div>
+
   <div class="replay" id="replay" hidden>
     <span class="dot"></span>
     <span id="replayLabel">Replaying trip</span>
@@ -1597,6 +1650,6 @@
   <script>
     window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/';
   </script>
-  <script src="./flyover.js?v=66"></script>
+  <script src="./flyover.js?v=67"></script>
 </body>
 </html>

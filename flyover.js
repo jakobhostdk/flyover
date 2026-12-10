@@ -2288,6 +2288,7 @@
         return { t: t0 + (p.t - t0) / SPEEDUP, la: p.lat, lo: p.lon, al: 1200, h: h2, s };
       });
       replayActive = true;
+      showTripProgress();
       replayStartReal = performance.now();
       replayStartTrip = replayData[0].t;
       craft.lat = replayData[0].la; craft.lon = replayData[0].lo;
@@ -2326,6 +2327,7 @@
           };
         });
         replayActive = true;
+        showTripProgress();
         replayStartReal = performance.now();
         replayStartTrip = replayData[0].t;
         craft.lat = replayData[0].la;
@@ -2762,6 +2764,7 @@
       if (!replayActive) return;
       replayActive = false;
       $("replay").hidden = true;
+      $("tripProgress").hidden = true;
       // Strip ?trip from the URL so a reload doesn't restart it
       const u = new URL(location.href);
       u.searchParams.delete("trip");
@@ -2769,6 +2772,64 @@
       if (typeof miniClearRoute === "function") miniClearRoute();
       toast("Replay ended", "live flight resumed");
     }
+
+    // ---- Trip progress bar + scrub -----------------------------
+    const tpEl = $("tripProgress");
+    const tpFill = $("tpFill");
+    const tpKnob = $("tpKnob");
+    const tpElapsedEl = $("tpElapsed");
+    const tpTotalEl = $("tpTotal");
+
+    function fmtClock(ms) {
+      ms = Math.max(0, ms);
+      const s = Math.round(ms / 1000);
+      const m = Math.floor(s / 60);
+      const sec = s - m * 60;
+      return `${m}:${sec < 10 ? "0" : ""}${sec}`;
+    }
+
+    function showTripProgress() {
+      if (!replayActive || !replayData || !replayData.length) {
+        tpEl.hidden = true; return;
+      }
+      tpEl.hidden = false;
+    }
+
+    function updateTripProgress() {
+      if (!replayActive || !replayData || !replayData.length || tpEl.hidden) return;
+      const first = replayData[0].t;
+      const last = replayData[replayData.length - 1].t;
+      const total = Math.max(1, last - first);
+      const now = performance.now() - replayStartReal + replayStartTrip;
+      const elapsed = clamp(now - first, 0, total);
+      const pct = elapsed / total;
+      tpFill.style.width = (pct * 100).toFixed(1) + "%";
+      tpKnob.style.left = (pct * 100).toFixed(1) + "%";
+      tpElapsedEl.textContent = fmtClock(elapsed);
+      tpTotalEl.textContent = fmtClock(total);
+    }
+
+    // Click / drag on the track to scrub
+    const tpTrack = tpEl.querySelector(".tp-track");
+    let tpDragging = false;
+    function scrubAtClientX(clientX) {
+      if (!replayActive || !replayData || !replayData.length) return;
+      const r = tpTrack.getBoundingClientRect();
+      const t = clamp((clientX - r.left) / r.width, 0, 1);
+      const first = replayData[0].t;
+      const last = replayData[replayData.length - 1].t;
+      const target = first + t * (last - first);
+      replayStartTrip = target;
+      replayStartReal = performance.now();
+      updateTripProgress();
+    }
+    tpTrack.addEventListener("pointerdown", (e) => {
+      tpDragging = true; tpTrack.setPointerCapture(e.pointerId); scrubAtClientX(e.clientX);
+    });
+    tpTrack.addEventListener("pointermove", (e) => { if (tpDragging) scrubAtClientX(e.clientX); });
+    const endScrub = () => { tpDragging = false; };
+    tpTrack.addEventListener("pointerup", endScrub);
+    tpTrack.addEventListener("pointercancel", endScrub);
     $("replayStop").addEventListener("click", stopReplay);
 
     const urlTrip = new URLSearchParams(location.search).get("trip");
@@ -2778,6 +2839,7 @@
         if (Array.isArray(parsed) && parsed.length > 1) {
           replayData = parsed;
           replayActive = true;
+          showTripProgress();
           replayStartReal = performance.now();
           replayStartTrip = parsed[0].t;
           craft.lat = parsed[0].la; craft.lon = parsed[0].lo;
@@ -3435,6 +3497,7 @@
       updateParentsOverlay();
       updateMinimap(now);
       maybeReverseGeocode();
+      updateTripProgress();
       refreshHud();
     });
 
