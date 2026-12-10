@@ -3146,8 +3146,13 @@
         const ORBIT_RADIUS  = 300;   // metres from the POI
         const ORBIT_AGL     = 60;    // metres above ground around the POI
         const ORBIT_TIMEOUT = 80_000; // hard cap in ms (safety net)
-        const TRANSIT_ALT_MIN   = 4000; // cruising-airliner altitude
-        const TRANSIT_SPEED_MIN = 280;  // 280 m/s ≈ 1008 km/h → jet morph
+        // Transit profile scales with how far the target is — a 50 km hop
+        // doesn't need 12 km of altitude, but a 500 km leg should feel
+        // like a proper jet cruise.
+        const dToT_tmp = target ? haversine(craft.lat, craft.lon, target.lat, target.lon) : 0;
+        const longStintT = clamp((dToT_tmp - 20_000) / 180_000, 0, 1); // 0 at 20 km, 1 at 200 km
+        const TRANSIT_ALT_MIN   = lerp(2500, 11_000, longStintT);
+        const TRANSIT_SPEED_MIN = lerp(200,   310,   longStintT);
 
         let profileAlt = Math.max(craft.targetAlt, TRANSIT_ALT_MIN);
         let profileSpeed = Math.max(craft.targetSpeed, TRANSIT_SPEED_MIN);
@@ -3390,15 +3395,31 @@
         }
       }
 
-      // --- Camera chase: sit just behind the tail, nearly level,
-      //    so the toy aeroplane dominates the frame. Drift up and
-      //    back a little when approaching home so the garden is
-      //    visible under the plane.
+      // --- Camera chase: three blended regimes ---------------
+      //   • normal: just behind the tail, slight down-pitch
+      //   • cinematic (near home or target): pulled up + a bit back
+      //   • long-haul (> 50 km target OR > 5 km altitude): pull way
+      //     back, nearly flat pitch, horizon + target in front
       const distToHome = haversine(craft.lat, craft.lon, home.lat, home.lon);
       const cineT = clamp((700 - distToHome) / 500, 0, 1);
-      const backDist = lerp(80, 150, cineT);
-      const camLift  = lerp(26, 65, cineT);
-      const pitchDeg = lerp(-13, -22, cineT);
+      const target2 = waypoints[0];
+      const dToT2 = target2 ? haversine(craft.lat, craft.lon, target2.lat, target2.lon) : 0;
+      const longHaulT = clamp(
+        Math.max((dToT2 - 30_000) / 170_000, (craft.alt - 3_000) / 7_000),
+        0, 1
+      );
+      const backDist =
+        longHaulT > 0
+          ? lerp(lerp(80, 150, cineT), 900, longHaulT)
+          : lerp(80, 150, cineT);
+      const camLift  =
+        longHaulT > 0
+          ? lerp(lerp(26, 65, cineT), 220, longHaulT)
+          : lerp(26, 65, cineT);
+      const pitchDeg =
+        longHaulT > 0
+          ? lerp(lerp(-13, -22, cineT), -4, longHaulT)
+          : lerp(-13, -22, cineT);
       const back = moveByBearing(craft.lat, craft.lon, (craft.heading + 180) % 360, backDist);
       const camHeight = Math.max(30, craft.alt + camLift);
       viewer.camera.setView({
