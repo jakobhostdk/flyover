@@ -1738,15 +1738,50 @@
     // ============================================================
     // IndexedDB keeps the dataset (one export can be tens of MB —
     // too big for localStorage). One object store, one trip per row.
-    const TM_DB = "flyover-tm", TM_STORE = "trips";
+    const TM_DB = "flyover-tm", TM_STORE = "trips", TM_STAYS = "stays";
     function tmOpenDb() {
       return new Promise((resolve, reject) => {
-        const req = indexedDB.open(TM_DB, 1);
-        req.onupgradeneeded = () => {
-          req.result.createObjectStore(TM_STORE, { keyPath: "id" });
+        const req = indexedDB.open(TM_DB, 2);
+        req.onupgradeneeded = (e) => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(TM_STORE)) db.createObjectStore(TM_STORE, { keyPath: "id" });
+          if (!db.objectStoreNames.contains(TM_STAYS)) db.createObjectStore(TM_STAYS, { keyPath: "id" });
         };
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function tmPutStays(stays) {
+      const db = await tmOpenDb();
+      const CHUNK = 500;
+      for (let i = 0; i < stays.length; i += CHUNK) {
+        const slice = stays.slice(i, i + CHUNK);
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(TM_STAYS, "readwrite");
+          const s = tx.objectStore(TM_STAYS);
+          for (const r of slice) s.put(r);
+          tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
+        });
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    }
+    async function tmListStays(minDurationMs) {
+      const db = await tmOpenDb();
+      return new Promise((resolve, reject) => {
+        const out = [];
+        const tx = db.transaction(TM_STAYS, "readonly");
+        tx.objectStore(TM_STAYS).openCursor().onsuccess = (e) => {
+          const cur = e.target.result;
+          if (cur) {
+            if (!minDurationMs || cur.value.durationMs >= minDurationMs) out.push(cur.value);
+            cur.continue();
+          } else {
+            out.sort((a, b) => b.start - a.start);
+            resolve(out);
+          }
+        };
+        tx.onerror = () => reject(tx.error);
       });
     }
     async function tmPutTrips(trips) {
@@ -1838,6 +1873,7 @@
     async function parseTimelineJson(text, sourceLabel, onProgress) {
       const data = JSON.parse(text);
       const trips = [];
+      const stays = [];
       // --- New on-device format: { semanticSegments: [...] } ---
       if (Array.isArray(data.semanticSegments)) {
         const segs = data.semanticSegments;
@@ -1850,6 +1886,23 @@
           const start = Date.parse(seg.startTime);
           const end   = Date.parse(seg.endTime);
           if (!isFinite(start) || !isFinite(end)) continue;
+
+          // Visit / stay segment — grab place location + duration
+          if (seg.visit && seg.visit.topCandidate && seg.visit.topCandidate.placeLocation) {
+            const loc = parsePoint(seg.visit.topCandidate.placeLocation.latLng);
+            if (loc) {
+              const dur = end - start;
+              if (dur >= 60_000) { // skip < 1 min noise even before the > 2h filter
+                stays.push({
+                  id: "stay_" + start + "_" + Math.round(loc.lat * 1e4),
+                  start, end, lat: loc.lat, lon: loc.lon,
+                  durationMs: dur,
+                  placeId: seg.visit.topCandidate.placeId || null,
+                });
+              }
+            }
+          }
+
           const path = seg.timelinePath;
           if (!Array.isArray(path) || path.length < 2) continue;
           const points = [];
@@ -1917,7 +1970,7 @@
         }
         flush();
       }
-      return trips;
+      return { trips, stays };
     }
 
     function makeTrip(points, kind, startTime, endTime) {
@@ -1952,6 +2005,30 @@
       tmPanel.hidden = false;
       await renderTmList();
     });
+
+    // ---- 🛏 Cycle through 2-hour+ stays ----
+    let stayCache = null;
+    let stayIdx = -1;
+    $("stayBtn").addEventListener("click", async () => {
+      if (!stayCache) {
+        stayCache = await tmListStays(2 * 60 * 60_000); // 2 h minimum
+        // Pick newest first; shuffle a bit so repeat clicks don't march
+        // only chronologically, but keep broadly recent → old.
+      }
+      if (!stayCache || !stayCache.length) {
+        toast("No 2 h+ stays yet", "import a Timeline.json first (⏱)");
+        return;
+      }
+      stayIdx = (stayIdx + 1) % stayCache.length;
+      const s = stayCache[stayIdx];
+      warpTo(s.lat, s.lon, 500);
+      const hrs = Math.round(s.durationMs / 3_600_000 * 10) / 10;
+      const d = new Date(s.start);
+      const when = d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+      const from = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+      const until = new Date(s.end).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+      toast(`🛏 ${when}`, `${from} – ${until} · ${hrs} h here · ${stayIdx + 1}/${stayCache.length}`);
+    });
     $("tmClose").addEventListener("click", () => { tmPanel.hidden = true; });
     $("tmHelpLink").addEventListener("click", (e) => {
       e.preventDefault();
@@ -1970,7 +2047,7 @@
     tmFile.addEventListener("change", () => handleFiles(tmFile.files));
 
     async function handleFiles(files) {
-      let totalTrips = 0, errs = 0, errMsg = "";
+      let totalTrips = 0, totalStays = 0, errs = 0, errMsg = "";
       for (const f of files) {
         if (!/\.json$/i.test(f.name)) { errs++; errMsg = "not a .json"; continue; }
         try {
@@ -1979,19 +2056,23 @@
           const txt = await f.text();
           tmStatus.textContent = `Parsing ${f.name}…`;
           await new Promise((r) => setTimeout(r, 0));
-          const trips = await parseTimelineJson(txt, f.name, (i, n) => {
+          const out = await parseTimelineJson(txt, f.name, (i, n) => {
             tmStatus.textContent = `Parsing ${f.name}… ${Math.round(100 * i / n)}%`;
           });
-          tmStatus.textContent = `Saving ${trips.length} trips…`;
+          const trips = Array.isArray(out) ? out : out.trips;
+          const stays = Array.isArray(out) ? []   : out.stays;
+          tmStatus.textContent = `Saving ${trips.length} trips + ${stays.length} stays…`;
           if (trips.length) await tmPutTrips(trips);
+          if (stays.length) await tmPutStays(stays);
           totalTrips += trips.length;
+          totalStays += stays.length;
         } catch (e) {
           console.warn("tm parse failed", e);
           errs++; errMsg = e.message || String(e);
         }
       }
       tmStatus.textContent =
-        `Imported ${totalTrips} trip${totalTrips === 1 ? "" : "s"}` +
+        `Imported ${totalTrips} trip${totalTrips === 1 ? "" : "s"} · ${totalStays} stay${totalStays === 1 ? "" : "s"}` +
         (errs ? ` · ${errs} file(s) failed (${errMsg})` : "");
       await renderTmList();
     }
