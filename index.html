@@ -601,6 +601,54 @@
     .tm-trip .rm   { background: transparent; color: var(--ink); opacity: 0.55; }
     .tm-trip .rm:hover { opacity: 1; background: rgba(199,76,76,0.14); border-color: #c74c4c; color: #c74c4c; }
 
+    .tm-tabs { display: flex; gap: 4px; margin: 6px 0 8px; }
+    .tm-tab {
+      flex: 1; padding: 6px; border-radius: 7px;
+      background: transparent; color: var(--ink-soft);
+      border: 1px solid rgba(14,59,67,0.2);
+      font-family: "DM Mono", monospace; font-size: 10px;
+      letter-spacing: 0.14em; text-transform: uppercase; cursor: pointer;
+    }
+    .tm-tab.active { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+
+    .tm-digest { font-size: 12px; max-height: 420px; overflow-y: auto; }
+    .tm-digest .anchor-row {
+      display: flex; gap: 10px; margin: 6px 0;
+      padding: 8px 10px; border-radius: 7px;
+      background: rgba(14,59,67,0.06);
+    }
+    .tm-digest .anchor-row b { color: var(--rust); font-family: "Fraunces", serif; font-style: italic; }
+    .tm-digest h4 {
+      margin: 14px 0 6px; font-family: "Fraunces", serif;
+      font-style: italic; font-weight: 500; font-size: 15px;
+      color: var(--ink);
+    }
+    .tm-digest .holi {
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 10px; border-radius: 7px; margin-bottom: 5px;
+      background: rgba(251, 245, 232, 0.9);
+      border: 1px solid rgba(14,59,67,0.15);
+    }
+    .tm-digest .holi .where {
+      flex: 1; font-size: 11px; line-height: 1.4;
+    }
+    .tm-digest .holi .where .name {
+      font-family: "Fraunces", serif; font-style: italic; font-size: 13.5px;
+    }
+    .tm-digest .holi .where .stats { opacity: 0.55; font-family: "DM Mono", monospace; font-size: 10px; }
+    .tm-digest .holi .play {
+      padding: 5px 10px; border-radius: 6px;
+      background: var(--rust); color: var(--paper); border: 1px solid var(--ink);
+      font-family: "DM Mono", monospace; font-size: 10px;
+      text-transform: uppercase; letter-spacing: 0.1em; cursor: pointer;
+    }
+    .tm-digest .commute-row {
+      padding: 8px 10px; border-radius: 7px;
+      background: rgba(174, 201, 184, 0.3);
+      font-size: 11.5px; line-height: 1.45;
+    }
+    .tm-digest .commute-row b { color: var(--ink); }
+
     .tm-tagline a { color: var(--rust); text-decoration: none; border-bottom: 1px dashed var(--rust); }
     .tm-tagline a:hover { border-style: solid; }
     .tm-help { margin: 10px 0 12px; }
@@ -1384,7 +1432,14 @@
         <span>Drop a <code>Timeline.json</code> / <code>Records.json</code> here, or <u>choose file</u></span>
       </label>
       <div class="tm-status" id="tmStatus"></div>
+
+      <div class="tm-tabs">
+        <button class="tm-tab active" data-tab="list">All trips</button>
+        <button class="tm-tab" data-tab="digest">Digest</button>
+      </div>
+
       <div class="tm-list" id="tmList"></div>
+      <div class="tm-digest" id="tmDigest" hidden></div>
     </div>
   </div>
 
@@ -1534,6 +1589,6 @@
   <script>
     window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/';
   </script>
-  <script src="./flyover.js?v=63"></script>
+  <script src="./flyover.js?v=64"></script>
 </body>
 </html>

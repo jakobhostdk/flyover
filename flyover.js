@@ -1987,6 +1987,278 @@
         </div>`).join("");
     }
 
+    // ---- Digest: find home, work, holidays, collapse commutes ----
+    const CELL_M = 500;  // grid for frequency count
+    const MERGE_M = 2000; // merge cells within 2 km into one "place"
+    const HOLIDAY_FAR_M = 50_000; // "away" trip is one that reaches > 50 km from home
+    const HOLIDAY_MIN_DAYS = 2;
+
+    function cellOf(la, lo) {
+      // ~500 m cells at mid latitudes
+      return Math.round(la * 220) + ":" + Math.round(lo * 220);
+    }
+    function cellCentroid(key) {
+      const [a, b] = key.split(":").map(Number);
+      return { lat: a / 220, lon: b / 220 };
+    }
+
+    function digest(trips) {
+      if (!trips.length) return null;
+      const t0 = Date.now();
+
+      // 1) Grid-count every endpoint
+      const count = new Map();
+      for (const t of trips) {
+        const sp = t.points[0], ep = t.points[t.points.length - 1];
+        for (const p of [sp, ep]) {
+          const k = cellOf(p.lat, p.lon);
+          count.set(k, (count.get(k) || 0) + 1);
+        }
+      }
+
+      // 2) Greedily merge nearby cells into "places" (anchors).
+      const sortedCells = [...count.entries()].sort((a, b) => b[1] - a[1]);
+      const anchors = []; // [{centroid, count, sumLat, sumLon, n}]
+      for (const [k, n] of sortedCells) {
+        const c = cellCentroid(k);
+        let joined = false;
+        for (const a of anchors) {
+          if (haversine(a.centroid.lat, a.centroid.lon, c.lat, c.lon) < MERGE_M) {
+            a.count += n;
+            // Weight-blend centroid toward new cell
+            a.sumLat += c.lat * n; a.sumLon += c.lon * n; a.n += n;
+            a.centroid = { lat: a.sumLat / a.n, lon: a.sumLon / a.n };
+            joined = true; break;
+          }
+        }
+        if (!joined) {
+          anchors.push({ centroid: c, count: n, sumLat: c.lat * n, sumLon: c.lon * n, n });
+        }
+      }
+
+      function nearestAnchor(lat, lon) {
+        let best = null, bestD = Infinity;
+        for (const a of anchors) {
+          const d = haversine(a.centroid.lat, a.centroid.lon, lat, lon);
+          if (d < bestD && d < MERGE_M) { bestD = d; best = a; }
+        }
+        return best;
+      }
+
+      // 3) Infer HOME: anchor most often used as start between 22:00-06:00
+      //    Infer WORK: anchor most often used as weekday morning arrival
+      //                (7-10) that isn't HOME
+      const homeScore = new Map(), workScore = new Map();
+      for (const t of trips) {
+        const sp = t.points[0], ep = t.points[t.points.length - 1];
+        const d0 = new Date(sp.t ?? t.startTime);
+        const d1 = new Date(ep.t ?? t.endTime);
+        const sa = nearestAnchor(sp.lat, sp.lon);
+        const ea = nearestAnchor(ep.lat, ep.lon);
+        if (sa) {
+          const h = d0.getHours();
+          if (h >= 22 || h <= 6) homeScore.set(sa, (homeScore.get(sa) || 0) + 1);
+        }
+        if (ea) {
+          const h = d1.getHours();
+          const wd = d1.getDay();
+          if (wd >= 1 && wd <= 5 && h >= 7 && h <= 10) {
+            workScore.set(ea, (workScore.get(ea) || 0) + 1);
+          }
+        }
+      }
+      const home = [...homeScore.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+      let work = null;
+      for (const [a, n] of [...workScore.entries()].sort((x, y) => y[1] - x[1])) {
+        if (a !== home) { work = a; break; }
+      }
+
+      // 4) Classify every trip
+      const commuteIds = [];
+      let errandN = 0;
+      const tripByDate = new Map();
+      for (const t of trips) {
+        const sa = nearestAnchor(t.points[0].lat, t.points[0].lon);
+        const ea = nearestAnchor(t.points[t.points.length - 1].lat, t.points[t.points.length - 1].lon);
+        const date = new Date(t.points[0].t ?? t.startTime);
+        const key = date.toISOString().slice(0, 10);
+        (tripByDate.get(key) || tripByDate.set(key, []).get(key)).push({ t, sa, ea });
+        const isCommute =
+          home && work &&
+          ((sa === home && ea === work) || (sa === work && ea === home));
+        if (isCommute) commuteIds.push(t.id);
+        else errandN++;
+      }
+
+      // 5) Holiday blocks: consecutive days where at least one trip is
+      //    > 50 km from home AND no trip starts/ends at home that day.
+      const dates = [...tripByDate.keys()].sort();
+      const homeC = home ? home.centroid : null;
+      const awayDays = new Set();
+      for (const date of dates) {
+        if (!homeC) break;
+        const dayTrips = tripByDate.get(date);
+        const anyHome = dayTrips.some(({ sa, ea }) => sa === home || ea === home);
+        const anyFar = dayTrips.some(({ t }) => {
+          const sp = t.points[0], ep = t.points[t.points.length - 1];
+          return haversine(homeC.lat, homeC.lon, sp.lat, sp.lon) > HOLIDAY_FAR_M ||
+                 haversine(homeC.lat, homeC.lon, ep.lat, ep.lon) > HOLIDAY_FAR_M;
+        });
+        if (!anyHome && anyFar) awayDays.add(date);
+      }
+
+      const blocks = [];
+      let cur = [];
+      let prev = null;
+      for (const d_ of [...awayDays].sort()) {
+        if (prev && ((new Date(d_) - new Date(prev)) === 86_400_000)) cur.push(d_);
+        else { if (cur.length >= HOLIDAY_MIN_DAYS) blocks.push(cur.slice()); cur = [d_]; }
+        prev = d_;
+      }
+      if (cur.length >= HOLIDAY_MIN_DAYS) blocks.push(cur);
+
+      // 6) Build labelled holiday blocks with representative waypoint
+      const holidays = blocks.map((days) => {
+        const tripsIn = [];
+        for (const d_ of days) for (const { t } of tripByDate.get(d_) || []) tripsIn.push(t);
+        // Furthest point from home as the "destination"
+        let far = null, farD = 0;
+        for (const t of tripsIn) for (const p of t.points) {
+          const d = homeC ? haversine(homeC.lat, homeC.lon, p.lat, p.lon) : 0;
+          if (d > farD) { farD = d; far = p; }
+        }
+        const distKm = Math.round(tripsIn.reduce((a, t) => a + t.distanceM, 0) / 1000);
+        return {
+          start: days[0], end: days[days.length - 1], days: days.length,
+          nTrips: tripsIn.length, distKm, tripIds: tripsIn.map(x => x.id),
+          dest: far ? { lat: far.lat, lon: far.lon } : null,
+        };
+      }).sort((a, b) => new Date(b.start) - new Date(a.start));
+
+      return {
+        total: trips.length,
+        anchors: anchors.slice(0, 5),
+        home, work,
+        commuteCount: commuteIds.length,
+        errandCount: errandN - commuteIds.length,
+        holidays,
+        elapsedMs: Date.now() - t0,
+      };
+    }
+
+    // Reverse-geocode the furthest-point of a holiday to give it a name
+    async function labelHolidays(hs) {
+      for (const h of hs) {
+        if (!h.dest || h.name) continue;
+        try {
+          const r = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&zoom=10` +
+            `&lat=${h.dest.lat}&lon=${h.dest.lon}`,
+            { headers: { "Accept-Language": "en,da" } }
+          );
+          const d = await r.json();
+          const a = d.address || {};
+          h.name = a.city || a.town || a.village || a.county ||
+                   a.state || a.country || `${h.dest.lat.toFixed(2)}, ${h.dest.lon.toFixed(2)}`;
+        } catch { h.name = `${h.dest.lat.toFixed(2)}, ${h.dest.lon.toFixed(2)}`; }
+        // Nominatim asks for ≤ 1 req/sec
+        await new Promise((r) => setTimeout(r, 1100));
+        renderDigest(lastDigest);
+      }
+    }
+
+    // ---- Digest UI ----
+    const tmDigestEl = $("tmDigest");
+    let lastDigest = null;
+
+    document.querySelectorAll(".tm-tab").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        document.querySelectorAll(".tm-tab").forEach((b) => b.classList.toggle("active", b === btn));
+        const which = btn.dataset.tab;
+        if (which === "list") {
+          tmList.hidden = false; tmDigestEl.hidden = true;
+        } else {
+          tmList.hidden = true; tmDigestEl.hidden = false;
+          tmDigestEl.innerHTML = "<p style='opacity:.6;font-size:11px;'>Crunching…</p>";
+          const trips = await tmListTrips();
+          lastDigest = digest(trips);
+          renderDigest(lastDigest);
+          if (lastDigest && lastDigest.holidays.length) labelHolidays(lastDigest.holidays);
+        }
+      });
+    });
+
+    function renderDigest(dg) {
+      if (!dg) { tmDigestEl.innerHTML = "<p style='opacity:.6;font-size:11px;'>No trips yet.</p>"; return; }
+      const homeC = dg.home ? dg.home.centroid : null;
+      const workC = dg.work ? dg.work.centroid : null;
+      let html = "";
+      html += `<div class="anchor-row"><b>${dg.total}</b> trips total · <b>${dg.commuteCount}</b> commutes · <b>${dg.errandCount}</b> errands · <b>${dg.holidays.length}</b> holiday blocks <span style="opacity:.5;">(${dg.elapsedMs} ms)</span></div>`;
+      if (homeC) html += `<div class="anchor-row">🏠 <b>Home</b> <span style="opacity:.6;">(${homeC.lat.toFixed(4)}, ${homeC.lon.toFixed(4)})</span></div>`;
+      if (workC) html += `<div class="anchor-row">🏢 <b>Work</b> <span style="opacity:.6;">(${workC.lat.toFixed(4)}, ${workC.lon.toFixed(4)})</span></div>`;
+      if (dg.commuteCount && homeC && workC) {
+        const km = Math.round(haversine(homeC.lat, homeC.lon, workC.lat, workC.lon) / 1000 * 10) / 10;
+        html += `<div class="commute-row">🚗 <b>${dg.commuteCount}×</b> home ↔ work (${km} km). Collapsed to this single row.</div>`;
+      }
+      html += `<h4>Holidays (${dg.holidays.length})</h4>`;
+      if (!dg.holidays.length) {
+        html += `<p style="opacity:.55;font-size:11px;">None detected — need ≥ ${HOLIDAY_MIN_DAYS} days away AND a point > ${HOLIDAY_FAR_M/1000} km from home.</p>`;
+      } else {
+        for (const h of dg.holidays) {
+          const label = h.name || (h.dest ? `${h.dest.lat.toFixed(2)}, ${h.dest.lon.toFixed(2)}` : "?");
+          html += `<div class="holi">
+            <div class="where">
+              <div class="name">${label}</div>
+              <div class="stats">${h.start} → ${h.end} · ${h.days} days · ${h.nTrips} trips · ${h.distKm} km</div>
+            </div>
+            <button class="play" data-hid="${h.start}">▶ replay</button>
+          </div>`;
+        }
+      }
+      tmDigestEl.innerHTML = html;
+    }
+
+    tmDigestEl.addEventListener("click", async (e) => {
+      const b = e.target.closest("button.play");
+      if (!b) return;
+      const hid = b.dataset.hid;
+      const h = lastDigest.holidays.find((x) => x.start === hid);
+      if (!h) return;
+      // Concatenate every point from every trip in this block
+      const trips = await tmListTrips();
+      const byId = new Map(trips.map((t) => [t.id, t]));
+      const all = [];
+      for (const id of h.tripIds) {
+        const t = byId.get(id);
+        if (!t) continue;
+        for (const p of t.points) all.push(p);
+      }
+      if (all.length < 2) { toast("No points to replay", ""); return; }
+      all.sort((a, b) => a.t - b.t);
+      const SPEEDUP = 120;
+      const t0 = all[0].t;
+      replayData = all.map((p, i, arr) => {
+        const prev = arr[i - 1] || p;
+        const h2 = i ? bearingDeg(prev.lat, prev.lon, p.lat, p.lon) : 0;
+        const dt = i ? (p.t - prev.t) / 1000 : 1;
+        const d = i ? haversine(prev.lat, prev.lon, p.lat, p.lon) : 0;
+        const s = (dt > 0 ? d / dt : 20) * SPEEDUP;
+        return { t: t0 + (p.t - t0) / SPEEDUP, la: p.lat, lo: p.lon, al: 1200, h: h2, s };
+      });
+      replayActive = true;
+      replayStartReal = performance.now();
+      replayStartTrip = replayData[0].t;
+      craft.lat = replayData[0].la; craft.lon = replayData[0].lo;
+      craft.alt = 1200;
+      craft.heading = replayData[1] ? replayData[1].h : 0;
+      craft.speed = replayData[0].s || 60;
+      $("replay").hidden = false;
+      $("replayLabel").textContent =
+        `Holiday · ${h.name || ""} · ${h.start} → ${h.end} · ${SPEEDUP}×`;
+      tmPanel.hidden = true;
+      toast(`🏖 Holiday replay (${SPEEDUP}×)`, (h.name || "") + " · " + h.days + "d");
+    });
+
     tmList.addEventListener("click", async (e) => {
       const play = e.target.closest("button.play");
       const rm   = e.target.closest("button.rm");
