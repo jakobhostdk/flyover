@@ -2012,11 +2012,19 @@
     $("stayBtn").addEventListener("click", async () => {
       if (!stayCache) {
         stayCache = await tmListStays(2 * 60 * 60_000); // 2 h minimum
-        // Pick newest first; shuffle a bit so repeat clicks don't march
-        // only chronologically, but keep broadly recent → old.
       }
       if (!stayCache || !stayCache.length) {
-        toast("No 2 h+ stays yet", "import a Timeline.json first (⏱)");
+        // Distinguish "no data at all" from "trips imported before stays
+        // support was added" — the latter needs a re-import.
+        const anyTrips = await tmListTrips();
+        if (anyTrips.length) {
+          toast("Re-import your Timeline", "stays were added in a newer version — open ⏱ and drop the file again");
+          tmPanel.hidden = false;
+          renderTmList();
+        } else {
+          toast("No stays yet", "import a Timeline.json first (⏱ button)");
+          tmPanel.hidden = false;
+        }
         return;
       }
       stayIdx = (stayIdx + 1) % stayCache.length;
