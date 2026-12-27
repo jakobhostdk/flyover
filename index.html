@@ -754,6 +754,58 @@
       box-shadow: 0 2px 0 var(--ink);
     }
     .time-btn:active { transform: translateY(1px); box-shadow: 0 1px 0 var(--ink); }
+    /* Distinct from .pressed: used for latched-on toggles like the
+       estate overlay — subtler than "button is currently held". */
+    .time-btn.on {
+      background: var(--rust); color: var(--paper);
+      border-color: var(--rust);
+    }
+
+    /* ---------- Real estate menu (boligsiden overlay) ---------- */
+    .estate-menu {
+      position: fixed; z-index: 40;
+      background: rgba(251, 245, 232, 0.92);
+      border: 1px solid rgba(14, 59, 67, 0.3);
+      border-radius: 10px;
+      padding: 9px 11px 10px;
+      min-width: 180px; max-width: 220px;
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      box-shadow: 0 3px 0 var(--ink);
+    }
+    .estate-menu[hidden] { display: none; }
+    .estate-menu .cap {
+      font-family: "DM Mono", monospace; font-weight: 500;
+      font-size: 9px; letter-spacing: 0.22em; text-transform: uppercase;
+      opacity: 0.6; margin-bottom: 7px;
+    }
+    .estate-menu .opts {
+      display: flex; flex-wrap: wrap; gap: 4px;
+    }
+    .estate-menu .opts button {
+      flex: 1 1 calc(50% - 4px);
+      padding: 4px 6px;
+      background: transparent;
+      border: 1px solid rgba(14, 59, 67, 0.3);
+      border-radius: 6px;
+      font-family: "DM Mono", monospace;
+      font-size: 9px; font-weight: 500;
+      text-transform: uppercase; letter-spacing: 0.12em;
+      color: var(--ink);
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .estate-menu .opts button:hover { background: rgba(14,59,67,0.08); }
+    .estate-menu .opts button[aria-checked="true"] {
+      background: var(--rust); color: var(--paper);
+      border-color: var(--rust);
+    }
+    .estate-menu .status {
+      margin-top: 7px;
+      font-family: "DM Mono", monospace; font-size: 8.5px;
+      opacity: 0.55; font-style: italic;
+      min-height: 11px;
+    }
 
     /* ---------- Time Machine panel ---------- */
     .tm-panel {
@@ -1583,6 +1635,9 @@
       <button id="wpToggle" class="time-btn" aria-controls="waypoints" aria-expanded="true" title="Hide waypoints">
         <span aria-hidden="true">📍</span><span class="sr-only">Hide waypoints</span>
       </button>
+      <button id="estateToggle" class="time-btn" aria-controls="estateMenu" aria-expanded="false" title="Real estate pricetags">
+        <span aria-hidden="true">🏠</span><span class="sr-only">Real estate menu</span>
+      </button>
       <button id="timeBtn" class="time-btn" title="Time machine — replay a Google Timeline trip">⏱</button>
       <button id="stayBtn" class="time-btn" title="Jump to the next place you stayed > 2 hours">🛏</button>
     </div>
@@ -1612,6 +1667,17 @@
       <button class="clearall" id="clearAll" title="Clear every waypoint">✕ clear all</button>
     </div>
     </div><!-- /.top-left-stack -->
+
+    <div id="estateMenu" class="estate-menu" hidden>
+      <div class="cap">Real estate · boligsiden</div>
+      <div class="opts" role="radiogroup" aria-label="Real estate filter">
+        <button type="button" role="radio" data-m="off"     aria-checked="true">Off</button>
+        <button type="button" role="radio" data-m="forsale" aria-checked="false">For sale</button>
+        <button type="button" role="radio" data-m="sold"    aria-checked="false">Sold</button>
+        <button type="button" role="radio" data-m="valued"  aria-checked="false">Valued</button>
+      </div>
+      <div id="estateStatus" class="status"></div>
+    </div>
 
     <div id="minimap" class="minimap"></div>
 

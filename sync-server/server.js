@@ -106,10 +106,62 @@ function cors(res) {
 
 const KNOWN_CONFIG_KEYS = ["ionToken", "apiKey", "homeLat", "homeLon", "parents", "autoFollow"];
 
+// ---- Boligsiden proxy (api.boligsiden.dk has no CORS) ---------
+// boligsiden's /search/cases filters by Danish zip code (`zipCodes`).
+// Small in-memory cache keyed by zip so repeated craft positions in
+// the same postal district don't re-hit the upstream.
+const BOLIGSIDEN_CACHE = new Map(); // key -> { at, body }
+const BOLIGSIDEN_TTL_MS = 60_000;
+async function proxyBoligsiden(url, res) {
+  const zipRaw = url.searchParams.get("zipCodes") || url.searchParams.get("zip") || "";
+  const zips = zipRaw.split(",").map((s) => s.trim()).filter((s) => /^\d{4}$/.test(s));
+  if (!zips.length) {
+    res.writeHead(400, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: "zipCodes required (comma-separated 4-digit Danish postal codes)" }));
+    return;
+  }
+  const per = Math.min(60, Math.max(1, parseInt(url.searchParams.get("per_page") || "40", 10)));
+  const key = zips.sort().join(",") + "|" + per;
+  const now = Date.now();
+  const hit = BOLIGSIDEN_CACHE.get(key);
+  if (hit && now - hit.at < BOLIGSIDEN_TTL_MS) {
+    res.writeHead(200, { "Content-Type": "application/json", "X-Cache": "hit" });
+    res.end(hit.body);
+    return;
+  }
+  const upstream = "https://api.boligsiden.dk/search/cases"
+    + "?zipCodes=" + zips.join(",")
+    + "&per_page=" + per;
+  try {
+    const r = await fetch(upstream, {
+      headers: { "Accept": "application/json", "User-Agent": "flyover/1.0 (+boligsiden proxy)" },
+    });
+    const body = await r.text();
+    if (r.ok) {
+      BOLIGSIDEN_CACHE.set(key, { at: now, body });
+      if (BOLIGSIDEN_CACHE.size > 500) {
+        for (const [k, v] of BOLIGSIDEN_CACHE) {
+          if (now - v.at > BOLIGSIDEN_TTL_MS) BOLIGSIDEN_CACHE.delete(k);
+        }
+      }
+    }
+    res.writeHead(r.status, { "Content-Type": "application/json", "X-Cache": "miss" });
+    res.end(body);
+  } catch (e) {
+    res.writeHead(502, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: "upstream", message: String(e && e.message || e) }));
+  }
+}
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, "http://localhost");
   cors(res);
   if (req.method === "OPTIONS") { res.writeHead(204); res.end(); return; }
+
+  if (url.pathname === "/boligsiden/cases" && req.method === "GET") {
+    proxyBoligsiden(url, res);
+    return;
+  }
 
   if (url.pathname === "/healthz") {
     res.writeHead(200, { "Content-Type": "application/json" });

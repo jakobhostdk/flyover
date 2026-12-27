@@ -3240,6 +3240,217 @@
     });
     updateDroneWarpUI();
 
+    // -- Real estate overlay (boligsiden via sync-server proxy) ---
+    // Three modes map to three pieces of the same case record:
+    //   forsale → casePrice (listed price)
+    //   sold    → most recent registrations[].amount (+ year)
+    //   valued  → latestValuation (public valuation)
+    // Tags are Cesium labels clamped to ground, refreshed when the
+    // craft moves past ~800 m or every 15 s, whichever comes first.
+    const estateToggleEl = $("estateToggle");
+    const estateMenuEl   = $("estateMenu");
+    const estateStatusEl = $("estateStatus");
+    const estateEntities = [];
+    let estateMode = "off";
+    let lastEstateFetchAt = 0;
+    let lastEstateLat = null, lastEstateLon = null;
+    let estateInFlight = false;
+
+    function openEstateMenu(open) {
+      if (open) {
+        // Anchor the popover relative to the toggle button so it
+        // always lands next to it — regardless of the stack layout
+        // on desktop vs. the bottom-pinned float-tools on phone.
+        const r = estateToggleEl.getBoundingClientRect();
+        estateMenuEl.style.left = Math.min(window.innerWidth - 240, Math.max(8, r.left)) + "px";
+        // If the button sits near the bottom of the screen (phone
+        // layout), pop the menu upward; otherwise drop it down.
+        if (r.top > window.innerHeight * 0.6) {
+          estateMenuEl.style.top = "auto";
+          estateMenuEl.style.bottom = (window.innerHeight - r.top + 8) + "px";
+        } else {
+          estateMenuEl.style.bottom = "auto";
+          estateMenuEl.style.top = (r.bottom + 8) + "px";
+        }
+      }
+      estateMenuEl.hidden = !open;
+      estateToggleEl.setAttribute("aria-expanded", open ? "true" : "false");
+      estateToggleEl.classList.toggle("pressed", open);
+    }
+    // Close on outside click or Escape — standard popover manners.
+    document.addEventListener("click", (e) => {
+      if (estateMenuEl.hidden) return;
+      if (estateMenuEl.contains(e.target) || estateToggleEl.contains(e.target)) return;
+      openEstateMenu(false);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !estateMenuEl.hidden) openEstateMenu(false);
+    });
+    function clearEstateEntities() {
+      for (const e of estateEntities) viewer.entities.remove(e);
+      estateEntities.length = 0;
+    }
+    function formatKr(v) {
+      if (!v || !Number.isFinite(v)) return "";
+      if (v >= 1_000_000) {
+        const m = v / 1_000_000;
+        return (m >= 10 ? m.toFixed(0) : m.toFixed(1).replace(".0", "")) + " mio";
+      }
+      if (v >= 1000) return Math.round(v / 1000) + " k";
+      return String(Math.round(v));
+    }
+    function pickPriceForMode(c, mode) {
+      const a = c.address || {};
+      if (mode === "forsale") {
+        const p = a.casePrice;
+        return p ? { amount: p, note: "til salg" } : null;
+      }
+      if (mode === "valued") {
+        const p = a.latestValuation;
+        return p ? { amount: p, note: "vurderet" } : null;
+      }
+      if (mode === "sold") {
+        const regs = (a.registrations || []).filter((r) => r && r.amount);
+        if (!regs.length) return null;
+        // Most recent sale by date
+        regs.sort((x, y) => (y.date || "").localeCompare(x.date || ""));
+        const r = regs[0];
+        const year = (r.date || "").slice(0, 4);
+        return { amount: r.amount, note: year ? "solgt " + year : "solgt" };
+      }
+      return null;
+    }
+    function renderEstateTags(cases, mode) {
+      clearEstateEntities();
+      let drawn = 0;
+      for (const c of cases) {
+        const a = c.address || {};
+        const co = a.coordinates || {};
+        if (!Number.isFinite(co.lat) || !Number.isFinite(co.lon)) continue;
+        const priced = pickPriceForMode(c, mode);
+        if (!priced) continue;
+        const text = formatKr(priced.amount) + "\n" + priced.note;
+        const e = viewer.entities.add({
+          position: Cesium.Cartesian3.fromDegrees(co.lon, co.lat, 0),
+          label: {
+            text,
+            font: "500 11px 'DM Mono', monospace",
+            fillColor: Cesium.Color.fromCssColorString("#0E3B43"),
+            outlineColor: Cesium.Color.WHITE,
+            outlineWidth: 2,
+            style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+            showBackground: true,
+            backgroundColor: Cesium.Color.fromCssColorString("#FBF5E8").withAlpha(0.92),
+            backgroundPadding: new Cesium.Cartesian2(6, 4),
+            heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+            verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+            pixelOffset: new Cesium.Cartesian2(0, -4),
+            disableDepthTestDistance: Number.POSITIVE_INFINITY,
+            scaleByDistance: new Cesium.NearFarScalar(100, 1.0, 6000, 0.55),
+            translucencyByDistance: new Cesium.NearFarScalar(4000, 1.0, 8000, 0.0),
+          },
+        });
+        estateEntities.push(e);
+        drawn++;
+      }
+      estateStatusEl.textContent = drawn
+        ? drawn + " tag" + (drawn === 1 ? "" : "s") + " nearby"
+        : "nothing within range";
+    }
+    // Nominatim gives us the Danish zip — boligsiden filters by zip,
+    // not bbox. Cache per rough (lat, lon) so cruising around a town
+    // doesn't hit Nominatim on every tick.
+    const zipCache = new Map(); // "lat,lon" rounded → zip
+    function zipCacheKey(lat, lon) {
+      return lat.toFixed(2) + "," + lon.toFixed(2);
+    }
+    async function lookupZip(lat, lon) {
+      const key = zipCacheKey(lat, lon);
+      if (zipCache.has(key)) return zipCache.get(key);
+      const url = "https://nominatim.openstreetmap.org/reverse"
+        + "?format=json&zoom=16&lat=" + lat + "&lon=" + lon;
+      const r = await fetch(url, { headers: { "Accept-Language": "da,en" } });
+      if (!r.ok) return null;
+      const data = await r.json();
+      const zip = data && data.address && (data.address.postcode || "").replace(/\D/g, "");
+      const result = /^\d{4}$/.test(zip) ? zip : null;
+      zipCache.set(key, result);
+      return result;
+    }
+    async function fetchEstateNow() {
+      if (estateMode === "off") return;
+      if (estateInFlight) return;
+      // At warp speeds there's no point — tags would fly by unreadable
+      // and we'd hammer the proxy. Estate data is Denmark-only too, so
+      // skip the lookup outside roughly Danish latitudes/longitudes.
+      if (Math.abs(craft.speed) > 200) return;
+      if (craft.lat < 54 || craft.lat > 58 || craft.lon < 7 || craft.lon > 16) {
+        clearEstateEntities();
+        estateStatusEl.textContent = "boligsiden is Denmark-only";
+        lastEstateLat = craft.lat; lastEstateLon = craft.lon;
+        lastEstateFetchAt = performance.now();
+        return;
+      }
+      estateInFlight = true;
+      estateStatusEl.textContent = "loading…";
+      try {
+        const zip = await lookupZip(craft.lat, craft.lon);
+        if (!zip) {
+          estateStatusEl.textContent = "no postal code here";
+          clearEstateEntities();
+          lastEstateLat = craft.lat; lastEstateLon = craft.lon;
+          lastEstateFetchAt = performance.now();
+          return;
+        }
+        const url = SYNC_HTTP + "/boligsiden/cases?zipCodes=" + zip + "&per_page=40";
+        const r = await fetch(url);
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        const data = await r.json();
+        const cases = (data && data.cases) || [];
+        renderEstateTags(cases, estateMode);
+        lastEstateFetchAt = performance.now();
+        lastEstateLat = craft.lat; lastEstateLon = craft.lon;
+      } catch (e) {
+        estateStatusEl.textContent = "offline — try again";
+      } finally {
+        estateInFlight = false;
+      }
+    }
+    function setEstateMode(mode) {
+      if (!["off", "forsale", "sold", "valued"].includes(mode)) return;
+      estateMode = mode;
+      estateMenuEl.querySelectorAll("button[data-m]").forEach((b) => {
+        b.setAttribute("aria-checked", b.dataset.m === mode ? "true" : "false");
+      });
+      estateToggleEl.classList.toggle("on", mode !== "off");
+      if (mode === "off") {
+        clearEstateEntities();
+        estateStatusEl.textContent = "";
+        return;
+      }
+      lastEstateLat = lastEstateLon = null; // force refresh with new mode
+      fetchEstateNow();
+    }
+    estateToggleEl.addEventListener("click", () => {
+      openEstateMenu(estateMenuEl.hidden);
+    });
+    estateMenuEl.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-m]");
+      if (!b) return;
+      setEstateMode(b.dataset.m);
+    });
+    // Poll — refresh when we've moved enough OR the TTL expired.
+    setInterval(() => {
+      if (estateMode === "off") return;
+      const now = performance.now();
+      const movedEnough =
+        lastEstateLat == null ||
+        haversine(craft.lat, craft.lon, lastEstateLat, lastEstateLon) > 800;
+      if (movedEnough || now - lastEstateFetchAt > 15_000) {
+        fetchEstateNow();
+      }
+    }, 2500);
+
     // Also release input when tab blurs
     window.addEventListener("blur", () => Object.keys(keys).forEach((k) => (keys[k] = false)));
 
