@@ -35,6 +35,7 @@ services:
     image: ${FLYOVER_SYNC_IMAGE:-ghcr.io/jakobhostdk/flyover-sync:latest}
     environment:
       GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
+      DANSK_ADRESSE_TOKEN: "${DANSK_ADRESSE_TOKEN:-}"
       PORT: "8080"
     volumes:
       - flyover-sync-data:/data

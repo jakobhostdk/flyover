@@ -17,6 +17,7 @@ const { WebSocketServer } = require("ws");
 
 const PORT = parseInt(process.env.PORT || "8080", 10);
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || "";
+const DANSK_ADRESSE_TOKEN = process.env.DANSK_ADRESSE_TOKEN || "";
 
 const rooms = new Map();  // roomId -> { sender, viewers:Set, lastState, startedAt }
 const configs = new Map(); // userSub -> { ionToken, apiKey, homeLat, homeLon, parents }
@@ -153,6 +154,47 @@ async function proxyBoligsiden(url, res) {
   }
 }
 
+// ---- Dansk Adresse API (DAWA) proxy ---------------------------
+// The token is injected via env and never leaves the server. Browser
+// just hits /dawa/autocomplete?q=… and /dawa/reverse?lat=&lon=.
+const DAWA_CACHE = new Map(); // key -> { at, status, body }
+const DAWA_TTL_MS = 60_000;
+async function proxyDawa(upstreamPath, cacheKey, res) {
+  if (!DANSK_ADRESSE_TOKEN) {
+    res.writeHead(503, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: "DANSK_ADRESSE_TOKEN not configured" }));
+    return;
+  }
+  const now = Date.now();
+  const hit = DAWA_CACHE.get(cacheKey);
+  if (hit && now - hit.at < DAWA_TTL_MS) {
+    res.writeHead(hit.status, { "Content-Type": "application/json", "X-Cache": "hit" });
+    res.end(hit.body);
+    return;
+  }
+  try {
+    const r = await fetch("https://api.danskadresseapi.dk" + upstreamPath, {
+      headers: {
+        "Authorization": "Bearer " + DANSK_ADRESSE_TOKEN,
+        "Accept": "application/json",
+        "User-Agent": "flyover/1.0",
+      },
+    });
+    const body = await r.text();
+    DAWA_CACHE.set(cacheKey, { at: now, status: r.status, body });
+    if (DAWA_CACHE.size > 1000) {
+      for (const [k, v] of DAWA_CACHE) {
+        if (now - v.at > DAWA_TTL_MS) DAWA_CACHE.delete(k);
+      }
+    }
+    res.writeHead(r.status, { "Content-Type": "application/json", "X-Cache": "miss" });
+    res.end(body);
+  } catch (e) {
+    res.writeHead(502, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: "upstream", message: String(e && e.message || e) }));
+  }
+}
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, "http://localhost");
   cors(res);
@@ -160,6 +202,34 @@ const server = http.createServer((req, res) => {
 
   if (url.pathname === "/boligsiden/cases" && req.method === "GET") {
     proxyBoligsiden(url, res);
+    return;
+  }
+
+  if (url.pathname === "/dawa/autocomplete" && req.method === "GET") {
+    const q = (url.searchParams.get("q") || "").trim();
+    if (q.length < 2) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end("[]");
+      return;
+    }
+    const per = Math.min(20, Math.max(1, parseInt(url.searchParams.get("per_page") || "10", 10)));
+    const qs = "q=" + encodeURIComponent(q) + "&per_side=" + per;
+    proxyDawa("/dawa/autocomplete?" + qs, "ac|" + q.toLowerCase() + "|" + per, res);
+    return;
+  }
+
+  if (url.pathname === "/dawa/reverse" && req.method === "GET") {
+    const lat = parseFloat(url.searchParams.get("lat"));
+    const lon = parseFloat(url.searchParams.get("lon"));
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "lat and lon required" }));
+      return;
+    }
+    // DAWA reverse takes x=lon, y=lat; "mini" keeps the payload small.
+    const qs = "x=" + lon.toFixed(6) + "&y=" + lat.toFixed(6) + "&struktur=mini";
+    const cacheKey = "rv|" + lat.toFixed(3) + "," + lon.toFixed(3);
+    proxyDawa("/dawa/adgangsadresser/reverse?" + qs, cacheKey, res);
     return;
   }
 

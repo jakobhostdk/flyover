@@ -70,6 +70,7 @@ jobs:
           IMAGE_REF: ${{ steps.image.outputs.ref }}
           SYNC_IMAGE_REF: ${{ steps.image.outputs.syncref }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          DANSK_ADRESSE_TOKEN: ${{ secrets.DANSK_ADRESSE_TOKEN }}
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -80,6 +81,7 @@ jobs:
             FLYOVER_IMAGE='${IMAGE_REF}' \
             FLYOVER_SYNC_IMAGE='${SYNC_IMAGE_REF}' \
             GOOGLE_CLIENT_ID='${GOOGLE_CLIENT_ID}' \
+            DANSK_ADRESSE_TOKEN='${DANSK_ADRESSE_TOKEN}' \
             docker stack deploy \
               --with-registry-auth \
               -c /tmp/flyover-stack.yml \

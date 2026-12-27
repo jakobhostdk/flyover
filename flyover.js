@@ -1293,7 +1293,19 @@
 
     // -- Warp to address (Nominatim) ---------------------------
     const warpEl = $("warpFloat");
-    async function geocode(query) {
+    // Danish Address API (DAWA) via the sync-server proxy — much more
+    // accurate than Nominatim for streets inside Denmark. Fall back to
+    // Nominatim for anything international.
+    async function geocodeDawa(query) {
+      const r = await fetch(SYNC_HTTP + "/dawa/autocomplete?per_page=1&q=" + encodeURIComponent(query));
+      if (!r.ok) return null;
+      const list = await r.json();
+      if (!Array.isArray(list) || !list.length) return null;
+      const d = list[0] && list[0].data;
+      if (!d || !Number.isFinite(d.y) || !Number.isFinite(d.x)) return null;
+      return { lat: d.y, lon: d.x, name: list[0].tekst || list[0].forslagstekst || query };
+    }
+    async function geocodeNominatim(query) {
       const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`;
       const r = await fetch(url, { headers: { "Accept-Language": "en,da" } });
       if (!r.ok) throw new Error(`geocoder ${r.status}`);
@@ -1304,6 +1316,15 @@
         lon: parseFloat(results[0].lon),
         name: results[0].display_name,
       };
+    }
+    async function geocode(query) {
+      // DAWA first — if it finds nothing, assume the query isn't a
+      // Danish address and fall back to global Nominatim.
+      try {
+        const hit = await geocodeDawa(query);
+        if (hit) return hit;
+      } catch { /* fall through */ }
+      return geocodeNominatim(query);
     }
     function warpTo(lat, lon, alt) {
       craft.lat = lat;
@@ -3357,9 +3378,9 @@
         ? drawn + " tag" + (drawn === 1 ? "" : "s") + " nearby"
         : "nothing within range";
     }
-    // Nominatim gives us the Danish zip — boligsiden filters by zip,
-    // not bbox. Cache per rough (lat, lon) so cruising around a town
-    // doesn't hit Nominatim on every tick.
+    // DAWA reverse geocoding gives the exact Danish postnr for a
+    // point. Cache per rough (lat, lon) tile — one zip covers a large
+    // area so no need to re-look up constantly.
     const zipCache = new Map(); // "lat,lon" rounded → zip
     function zipCacheKey(lat, lon) {
       return lat.toFixed(2) + "," + lon.toFixed(2);
@@ -3367,15 +3388,32 @@
     async function lookupZip(lat, lon) {
       const key = zipCacheKey(lat, lon);
       if (zipCache.has(key)) return zipCache.get(key);
-      const url = "https://nominatim.openstreetmap.org/reverse"
-        + "?format=json&zoom=16&lat=" + lat + "&lon=" + lon;
-      const r = await fetch(url, { headers: { "Accept-Language": "da,en" } });
-      if (!r.ok) return null;
-      const data = await r.json();
-      const zip = data && data.address && (data.address.postcode || "").replace(/\D/g, "");
-      const result = /^\d{4}$/.test(zip) ? zip : null;
-      zipCache.set(key, result);
-      return result;
+      try {
+        const r = await fetch(SYNC_HTTP + "/dawa/reverse?lat=" + lat.toFixed(6) + "&lon=" + lon.toFixed(6));
+        if (r.ok) {
+          const d = await r.json();
+          const zip = (d && (d.postnr || (d.postnummer && d.postnummer.nr) || "")).toString();
+          if (/^\d{4}$/.test(zip)) {
+            zipCache.set(key, zip);
+            return zip;
+          }
+        }
+      } catch { /* fall through to Nominatim */ }
+      // Nominatim fallback — handy if the DAWA proxy is down or we
+      // happen to be just outside Denmark.
+      try {
+        const r = await fetch("https://nominatim.openstreetmap.org/reverse?format=json&zoom=16&lat=" + lat + "&lon=" + lon, { headers: { "Accept-Language": "da,en" } });
+        if (r.ok) {
+          const data = await r.json();
+          const zip = data && data.address && (data.address.postcode || "").replace(/\D/g, "");
+          if (/^\d{4}$/.test(zip)) {
+            zipCache.set(key, zip);
+            return zip;
+          }
+        }
+      } catch {}
+      zipCache.set(key, null);
+      return null;
     }
     async function fetchEstateNow() {
       if (estateMode === "off") return;
