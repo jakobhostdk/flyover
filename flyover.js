@@ -717,13 +717,14 @@
       flightForm: "prop", // prop | jumbo | jet (chosen by speed when airborne)
       droneMode: false, // when true: hover-style quadcopter controls
       droneThrust: 0,   // -1..+1 — forward (+) or reverse (-) thrust lever
+      droneWarp: 1,     // 1 | 2 | 4 | 8 | 16 — speed multiplier
     };
-    const DRONE_TOP_SPEED       = 60;   // m/s ≈ 215 km/h at full lever
-    const DRONE_TURBO_TOP_SPEED = 400;  // m/s ≈ 1440 km/h while Shift is held
+    const DRONE_TOP_SPEED       = 60;   // m/s ≈ 215 km/h at warp 1×
     const DRONE_CLIMB_MS  = 25;   // m/s climb/descend while Up/Down held
     const DRONE_YAW_DEG_S = 55;   // ° per second — matches the plane's turn rate
     const DRONE_LEVER_RATE = 1.1; // lever units per second from Q/A
     const DRONE_SHIFT_CLIMB_MULT = 6;   // Shift turbocharges climb/descent
+    const DRONE_WARP_LEVELS = [1, 2, 4, 8, 16];
 
     // Position/orientation entity (plain billboard sprite)
     const craftEntity = viewer.entities.add({
@@ -3071,6 +3072,14 @@
         e.preventDefault();
         return;
       }
+      // W / S cycle the drone warp multiplier (drone mode only)
+      if (!e.repeat && craft.droneMode &&
+          (e.key === "w" || e.key === "W" || e.key === "s" || e.key === "S")) {
+        cycleDroneWarp((e.key === "w" || e.key === "W") ? +1 : -1);
+        lastInputAt = performance.now();
+        e.preventDefault();
+        return;
+      }
       if (!INPUT_KEYS.has(e.key)) return;
       // Lowercase Q/A for consistent read in the main loop
       const k = (e.key === "Q" || e.key === "A") ? e.key.toLowerCase() : e.key;
@@ -3128,6 +3137,8 @@
         craftEntity.billboard.image = SPRITES.drone;
         craftEntity.billboard.scale = 0.42;
         setDroneThrust(0);
+        craft.droneWarp = 1;
+        updateDroneWarpUI();
         // Nudge timestamp so the autopilot bail-out doesn't kick in
         // the instant you flip into drone mode.
         lastInputAt = performance.now();
@@ -3198,6 +3209,36 @@
     droneTrackEl.addEventListener("pointerup", releaseLever);
     droneTrackEl.addEventListener("pointercancel", releaseLever);
     updateDroneLeverUI();
+
+    // -- Warp multiplier (radio group + W/S keys) --------------
+    const droneWarpEl = $("droneWarp");
+    const warpButtons = Array.from(droneWarpEl.querySelectorAll("button[data-w]"));
+    function updateDroneWarpUI() {
+      warpButtons.forEach((b) => {
+        const on = Number(b.dataset.w) === craft.droneWarp;
+        b.setAttribute("aria-checked", on ? "true" : "false");
+      });
+    }
+    function setDroneWarp(mult) {
+      if (!DRONE_WARP_LEVELS.includes(mult)) return;
+      craft.droneWarp = mult;
+      updateDroneWarpUI();
+      toast("Warp " + mult + "×",
+            Math.round(DRONE_TOP_SPEED * mult * 3.6) + " km/h top");
+    }
+    function cycleDroneWarp(dir) {
+      const i = DRONE_WARP_LEVELS.indexOf(craft.droneWarp);
+      const next = clamp(i + dir, 0, DRONE_WARP_LEVELS.length - 1);
+      if (DRONE_WARP_LEVELS[next] === craft.droneWarp) return;
+      setDroneWarp(DRONE_WARP_LEVELS[next]);
+    }
+    droneWarpEl.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-w]");
+      if (!b) return;
+      setDroneWarp(Number(b.dataset.w));
+      lastInputAt = performance.now();
+    });
+    updateDroneWarpUI();
 
     // Also release input when tab blurs
     window.addEventListener("blur", () => Object.keys(keys).forEach((k) => (keys[k] = false)));
@@ -3485,9 +3526,9 @@
         if (keys["a"]) setDroneThrust(craft.droneThrust - DRONE_LEVER_RATE * dt);
         // Space = full forward override while held (doesn't move the lever)
         const thrust = keys[" "] ? 1 : craft.droneThrust;
-        // Shift turbo: top speed and climb/descent rate scale up so
-        // the drone can rocket between places.
-        const topSpd = keys.Shift ? DRONE_TURBO_TOP_SPEED : DRONE_TOP_SPEED;
+        // Top speed scales with the warp multiplier (W/S or radio buttons).
+        // Shift turbocharges climb/descent only.
+        const topSpd = DRONE_TOP_SPEED * craft.droneWarp;
         const climbRate = DRONE_CLIMB_MS * (keys.Shift ? DRONE_SHIFT_CLIMB_MULT : 1);
         // Turn + bank like the plane does — same yaw rate, same roll
         // angles, same lerp speed. Feels like a curve instead of a

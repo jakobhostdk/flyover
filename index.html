@@ -630,7 +630,7 @@
 
     .drone-lever {
       position: absolute; left: 30px; bottom: 30px;
-      width: 60px; height: 240px;
+      width: 84px; height: 260px;
       background: rgba(251, 245, 232, 0.9);
       border: 1.5px solid var(--ink);
       border-radius: 14px;
@@ -707,6 +707,42 @@
     .drone-lever .keys kbd {
       display: inline-block; padding: 0 3px; margin: 0 1px;
       background: rgba(14, 59, 67, 0.08); border-radius: 3px;
+    }
+    /* Warp multiplier — radio group under the lever. */
+    .drone-lever .warp-label {
+      font-size: 7.5px; text-transform: uppercase; letter-spacing: 0.22em;
+      color: var(--ink-soft); font-weight: 500; opacity: 0.75;
+      margin-top: 2px;
+    }
+    .drone-lever .warp {
+      display: flex; width: calc(100% - 10px);
+      gap: 2px;
+      padding: 0 1px;
+    }
+    .drone-lever .warp button {
+      flex: 1; min-width: 0;
+      padding: 2px 0;
+      background: transparent;
+      border: 1px solid rgba(14, 59, 67, 0.3);
+      border-radius: 4px;
+      font-family: "DM Mono", monospace;
+      font-size: 8.5px; font-weight: 500;
+      line-height: 1;
+      color: var(--ink);
+      cursor: pointer;
+      transition: background 0.1s, color 0.1s, border-color 0.1s;
+    }
+    .drone-lever .warp button[aria-checked="true"] {
+      background: var(--rust); color: var(--paper);
+      border-color: var(--rust);
+    }
+    .drone-lever .warp kbd {
+      font-size: 7.5px; padding: 0 2px;
+      background: rgba(14, 59, 67, 0.08); border-radius: 3px;
+    }
+    .drone-lever .warp-keys {
+      font-size: 7.5px; opacity: 0.55; letter-spacing: 0.18em;
+      font-family: "DM Mono", monospace;
     }
 
     .time-btn {
@@ -1579,7 +1615,7 @@
 
     <div id="minimap" class="minimap"></div>
 
-    <div id="droneLever" class="drone-lever" hidden title="Drone thrust — Q raises, A lowers (or drag)">
+    <div id="droneLever" class="drone-lever" hidden title="Drone thrust — Q raises, A lowers · W/S = warp speed">
       <div class="cap">Thrust</div>
       <div class="track" id="droneTrack">
         <div class="fill" id="droneFill" style="height: 0%"></div>
@@ -1587,6 +1623,15 @@
       </div>
       <div class="val" id="droneVal">0%</div>
       <div class="keys"><kbd>Q</kbd>/<kbd>A</kbd></div>
+      <div class="warp-label">Warp</div>
+      <div class="warp" id="droneWarp" role="radiogroup" aria-label="Drone speed multiplier">
+        <button type="button" role="radio" data-w="1"  aria-checked="true"  title="1× (215 km/h)">1×</button>
+        <button type="button" role="radio" data-w="2"  aria-checked="false" title="2× (430 km/h)">2×</button>
+        <button type="button" role="radio" data-w="4"  aria-checked="false" title="4× (860 km/h)">4×</button>
+        <button type="button" role="radio" data-w="8"  aria-checked="false" title="8× (1720 km/h)">8×</button>
+        <button type="button" role="radio" data-w="16" aria-checked="false" title="16× (3440 km/h)">16×</button>
+      </div>
+      <div class="warp-keys"><kbd>W</kbd>/<kbd>S</kbd></div>
     </div>
 
     <div class="compass">
