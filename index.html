@@ -284,6 +284,44 @@
       margin-top: 5px;
       display: flex; flex-wrap: wrap; gap: 3px;
     }
+    .waypoints .chips[hidden] { display: none; }
+
+    /* On/off switch that reveals the preset-query chips. */
+    .waypoints .chips-toggle {
+      margin-top: 6px;
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .waypoints .chips-toggle .label {
+      font-family: "DM Mono", monospace; font-size: 9px;
+      text-transform: uppercase; letter-spacing: 0.18em;
+      color: var(--ink); opacity: 0.65;
+    }
+    .waypoints .chips-toggle .switch {
+      position: relative; flex: none;
+      width: 28px; height: 16px;
+      background: rgba(14, 59, 67, 0.15);
+      border: 1px solid rgba(14, 59, 67, 0.3);
+      border-radius: 999px;
+      transition: background 0.2s, border-color 0.2s;
+    }
+    .waypoints .chips-toggle .switch::after {
+      content: ""; position: absolute;
+      top: 1px; left: 1px;
+      width: 12px; height: 12px;
+      background: var(--paper);
+      border-radius: 50%;
+      box-shadow: 0 1px 2px rgba(14, 59, 67, 0.3);
+      transition: left 0.2s, background 0.2s;
+    }
+    .waypoints .chips-toggle.on .switch {
+      background: var(--rust); border-color: var(--rust);
+    }
+    .waypoints .chips-toggle.on .switch::after { left: 13px; }
+    .waypoints .chips-toggle.on .label { opacity: 1; color: var(--ink); }
     .waypoints .chips button {
       background: rgba(251, 245, 232, 0.6);
       border: 1px solid rgba(14, 59, 67, 0.2);
@@ -537,6 +575,96 @@
     }
     .plane-toggle.off { opacity: 0.35; background: rgba(251, 245, 232, 0.5); }
     .plane-toggle:active { transform: translateY(1px); box-shadow: 0 1px 0 var(--ink); }
+
+    /* ---------- Drone mode toggle + thrust lever ---------- */
+    .drone-toggle {
+      display: flex; align-items: center; gap: 6px;
+      background: rgba(251, 245, 232, 0.9);
+      border: 1px solid rgba(14, 59, 67, 0.4);
+      border-radius: 999px;
+      padding: 5px 11px 5px 9px;
+      font-family: "DM Mono", monospace;
+      font-size: 9px; font-weight: 500;
+      text-transform: uppercase; letter-spacing: 0.2em;
+      color: var(--ink); cursor: pointer;
+      transition: background 0.2s, color 0.2s, border-color 0.2s;
+    }
+    .drone-toggle .glyph { font-size: 12px; filter: grayscale(0.5); opacity: 0.7; }
+    .drone-toggle.on {
+      background: var(--rust); color: var(--paper);
+      border-color: var(--rust);
+    }
+    .drone-toggle.on .glyph { filter: none; opacity: 1; }
+
+    .drone-lever {
+      position: absolute; right: 30px; top: 50%;
+      transform: translateY(-50%);
+      width: 60px; height: 240px;
+      background: rgba(251, 245, 232, 0.9);
+      border: 1.5px solid var(--ink);
+      border-radius: 14px;
+      padding: 10px 0 10px;
+      display: flex; flex-direction: column; align-items: center; gap: 6px;
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      box-shadow: 0 4px 0 var(--ink);
+      z-index: 11;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+    .drone-lever[hidden] { display: none; }
+    .drone-lever .cap {
+      font-size: 7.5px; text-transform: uppercase; letter-spacing: 0.22em;
+      color: var(--ink-soft); font-weight: 500; opacity: 0.75;
+    }
+    .drone-lever .track {
+      position: relative;
+      width: 12px; flex: 1;
+      background: rgba(14, 59, 67, 0.12);
+      border: 1px solid rgba(14, 59, 67, 0.25);
+      border-radius: 6px;
+      margin: 2px 0;
+      cursor: pointer;
+    }
+    .drone-lever .fill {
+      position: absolute; left: 0; right: 0; bottom: 0;
+      background: linear-gradient(to top, var(--rust) 0%, var(--rust-soft) 100%);
+      border-radius: 5px;
+      transition: height 0.05s linear;
+    }
+    .drone-lever .handle {
+      position: absolute; left: 50%;
+      transform: translate(-50%, 50%);
+      width: 34px; height: 16px;
+      background: var(--paper);
+      border: 1.5px solid var(--ink);
+      border-radius: 5px;
+      box-shadow: 0 2px 0 var(--ink);
+      cursor: grab;
+      transition: top 0.05s linear;
+    }
+    .drone-lever .handle::before {
+      content: ""; display: block;
+      margin: 5px auto 0; width: 18px; height: 1.5px;
+      background: var(--ink); opacity: 0.35; border-radius: 2px;
+      box-shadow: 0 3px 0 rgba(14, 59, 67, 0.35);
+    }
+    .drone-lever .handle:active { cursor: grabbing; }
+    .drone-lever .val {
+      font-family: "DM Mono", monospace;
+      font-size: 11px; font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+    }
+    .drone-lever .keys {
+      font-size: 7.5px; letter-spacing: 0.18em; opacity: 0.55;
+      font-family: "DM Mono", monospace;
+    }
+    .drone-lever .keys kbd {
+      display: inline-block; padding: 0 3px; margin: 0 1px;
+      background: rgba(14, 59, 67, 0.08); border-radius: 3px;
+    }
 
     .time-btn {
       width: 30px; height: 30px; border-radius: 50%;
@@ -1303,12 +1431,13 @@
     .setup .tiny a { color: var(--rust); text-decoration: none; }
 
     /* ---------- Settings button (in-game, re-open config) ---------- */
+    /* Lives inside .topright so it participates in the flex row's
+       spacing — otherwise it can slip under the AUTOPILOT pill. */
     .cog {
-      position: absolute; top: 20px; right: 110px;
       width: 24px; height: 24px; border-radius: 50%;
       background: rgba(251, 245, 232, 0.8); border: 1px solid rgba(14, 59, 67, 0.35);
       display: flex; align-items: center; justify-content: center;
-      cursor: pointer; font-size: 11px;
+      cursor: pointer; font-size: 11px; flex: none;
       transition: transform 0.15s, opacity 0.2s;
       opacity: 0.75;
     }
@@ -1347,18 +1476,22 @@
           <button id="signOut" title="Sign out">×</button>
         </div>
         <div id="signIn" class="sign-in" hidden>Sign in with Google</div>
+        <button id="droneToggle" class="drone-toggle" title="Fly as a drone (D) — Q/A to raise/lower the thrust lever"><span class="glyph">🛸</span><span>Drone</span></button>
         <div id="mode" class="mode"><span class="dot"></span><span id="modeLabel">Pilot</span></div>
+        <div class="cog" id="cog" title="Settings">⚙</div>
       </div>
     </div>
-
-    <div class="cog" id="cog" title="Settings">⚙</div>
 
     <div class="waypoints">
       <h3>Course <span class="count" id="wpCount">0 pts</span></h3>
       <ul id="wpList"></ul>
       <button class="add" id="addWp">+ Drop a waypoint</button>
       <input class="warp poi" id="poi" type="text" placeholder="road trip: unesco within 100km" autocomplete="off" title="Try: unesco · castle · church · museum · lighthouse · ruins · waterfall · viewpoint · mountain · windmill (+ 'within Nkm')" />
-      <div class="chips" id="chips">
+      <div class="chips-toggle" id="chipsToggle" role="switch" aria-checked="false" tabindex="0" title="Show preset trip ideas">
+        <span class="label">Trip ideas</span>
+        <span class="switch" aria-hidden="true"></span>
+      </div>
+      <div class="chips" id="chips" hidden>
         <button data-q="unesco within 50km"     title="World Heritage sites">unesco 50</button>
         <button data-q="castle within 50km"     title="Castles">castles 50</button>
         <button data-q="museum within 30km"     title="Museums">museums 30</button>
@@ -1375,6 +1508,16 @@
     </div>
 
     <div id="minimap" class="minimap"></div>
+
+    <div id="droneLever" class="drone-lever" hidden title="Drone thrust — Q raises, A lowers (or drag)">
+      <div class="cap">Thrust</div>
+      <div class="track" id="droneTrack">
+        <div class="fill" id="droneFill" style="height: 0%"></div>
+        <div class="handle" id="droneHandle" style="top: 100%"></div>
+      </div>
+      <div class="val" id="droneVal">0%</div>
+      <div class="keys"><kbd>Q</kbd>/<kbd>A</kbd></div>
+    </div>
 
     <div class="compass">
       <span class="dir n">N</span>
@@ -1413,7 +1556,7 @@
 
     <div class="hint">
       <kbd>←</kbd><kbd>→</kbd> bank · <kbd>↑</kbd><kbd>↓</kbd> climb · <kbd>Space</kbd> boost<br>
-      <em>let go</em> and autopilot takes over
+      <em>let go</em> and autopilot takes over · <kbd>D</kbd> drone
     </div>
   </div>
 

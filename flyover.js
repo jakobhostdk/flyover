@@ -536,12 +536,39 @@
     <path d="M108 118 Q115 125 122 118" fill="none" stroke="#0E3B43" stroke-width="2" stroke-linecap="round"/>
   </svg>`;
 
+  // Top-down quadcopter — stays flat, used when drone mode is on.
+  const DRONE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 180 180">
+    <ellipse cx="90" cy="162" rx="54" ry="6" fill="rgba(14,59,67,0.3)"/>
+    <!-- X-frame arms -->
+    <rect x="84" y="24" width="12" height="132" rx="4" fill="#0E3B43" transform="rotate(45 90 90)"/>
+    <rect x="84" y="24" width="12" height="132" rx="4" fill="#0E3B43" transform="rotate(-45 90 90)"/>
+    <!-- rotor blur discs -->
+    <circle cx="36" cy="36"   r="22" fill="rgba(14,59,67,0.18)"/>
+    <circle cx="144" cy="36"  r="22" fill="rgba(14,59,67,0.18)"/>
+    <circle cx="36" cy="144"  r="22" fill="rgba(14,59,67,0.18)"/>
+    <circle cx="144" cy="144" r="22" fill="rgba(14,59,67,0.18)"/>
+    <!-- rotor hubs -->
+    <circle cx="36" cy="36"   r="5" fill="#0E3B43"/>
+    <circle cx="144" cy="36"  r="5" fill="#0E3B43"/>
+    <circle cx="36" cy="144"  r="5" fill="#0E3B43"/>
+    <circle cx="144" cy="144" r="5" fill="#0E3B43"/>
+    <!-- body (rust) -->
+    <circle cx="90" cy="90" r="26" fill="#E07A3C"/>
+    <circle cx="90" cy="90" r="26" fill="none" stroke="#0E3B43" stroke-width="3"/>
+    <!-- forward arrow mark (so heading reads at a glance) -->
+    <path d="M90 72 L80 90 L100 90 Z" fill="#FBF5E8"/>
+    <!-- camera lens -->
+    <circle cx="90" cy="98" r="7" fill="#0E3B43"/>
+    <circle cx="90" cy="98" r="3" fill="#BFD9DE"/>
+  </svg>`;
+
   const SPRITES = {
     plane: "./plane_sprites.png", // 3×3 sheet: rows = pitch (up/level/down), cols = bank (L/straight/R)
     jumbo: svgUrl(JUMBO_SVG),
     jet:   svgUrl(JET_SVG),
     car:   svgUrl(CAR_SVG),
     ship:  svgUrl(BOAT_SVG),
+    drone: svgUrl(DRONE_SVG),
   };
 
   // Flight form depends on speed when in plane mode.
@@ -684,11 +711,17 @@
       pitch: 2,
       roll: 0,
       speed: 55, // m/s — instantaneous
-      mode: "plane", // plane | car | ship
+      mode: "plane", // plane | car | ship | drone
       targetAlt: 430, // metres — what autopilot aims for
       targetSpeed: 55, // m/s — what cruise settles at
       flightForm: "prop", // prop | jumbo | jet (chosen by speed when airborne)
+      droneMode: false, // when true: hover-style quadcopter controls
+      droneThrust: 0,   // 0..1 — forward thrust lever
     };
+    const DRONE_TOP_SPEED = 28;   // m/s ≈ 100 km/h at full lever
+    const DRONE_CLIMB_MS  = 10;   // m/s climb/descend while Up/Down held
+    const DRONE_YAW_DEG_S = 70;   // ° per second from Left/Right
+    const DRONE_LEVER_RATE = 1.1; // lever units (0..1) per second from Q/A
 
     // Position/orientation entity (plain billboard sprite)
     const craftEntity = viewer.entities.add({
@@ -1012,6 +1045,13 @@
     let miniFollowDisabled = false;
     let miniRouteLayer = null;
     const miniRouteMarkers = [];
+    // Pick a Leaflet zoom level for the current ground speed so the
+    // minimap always shows roughly the next ~10 s of travel: slow →
+    // zoomed-in street view, fast → pulled-back regional view.
+    function zoomForSpeed(ms) {
+      const z = 13 - Math.log2(Math.max(5, ms) / 5);
+      return clamp(Math.round(z), 4, 15);
+    }
     function updateMinimap(now) {
       if (now - lastMiniUpdate < 120) return;
       lastMiniUpdate = now;
@@ -1019,7 +1059,12 @@
       const el = planeMarker.getElement();
       if (el) el.style.setProperty("--h", craft.heading + "deg");
       if (!miniFollowDisabled) {
-        mini.panTo([craft.lat, craft.lon], { animate: false, noMoveStart: true });
+        const z = zoomForSpeed(craft.speed);
+        if (z !== mini.getZoom()) {
+          mini.setView([craft.lat, craft.lon], z, { animate: false });
+        } else {
+          mini.panTo([craft.lat, craft.lon], { animate: false, noMoveStart: true });
+        }
       }
     }
 
@@ -1438,6 +1483,23 @@
       if (!b) return;
       poiEl.value = b.dataset.q;
       poiEl.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    // Toggle switch reveals/hides the preset-query chips row.
+    const chipsToggleEl = $("chipsToggle");
+    const chipsEl = $("chips");
+    function setChipsOpen(open) {
+      chipsToggleEl.classList.toggle("on", open);
+      chipsToggleEl.setAttribute("aria-checked", open ? "true" : "false");
+      chipsEl.hidden = !open;
+    }
+    chipsToggleEl.addEventListener("click", () => {
+      setChipsOpen(chipsEl.hidden);
+    });
+    chipsToggleEl.addEventListener("keydown", (e) => {
+      if (e.key === " " || e.key === "Enter") {
+        e.preventDefault();
+        setChipsOpen(chipsEl.hidden);
+      }
     });
     poiEl.addEventListener("keydown", async (e) => {
       if (e.key !== "Enter") return;
@@ -2991,20 +3053,105 @@
     let lastInputAt = performance.now();
     const INPUT_KEYS = new Set([
       "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " ",
+      "q", "Q", "a", "A",
     ]);
     window.addEventListener("keydown", (e) => {
       if (!setup.classList.contains("hidden")) return;
       // Don't hijack arrow / space when the user is typing in a field
       const tag = (e.target && e.target.tagName) || "";
       if (tag === "INPUT" || tag === "TEXTAREA") return;
+      // D toggles drone mode (single-press, not held)
+      if (!e.repeat && (e.key === "d" || e.key === "D")) {
+        toggleDroneMode();
+        e.preventDefault();
+        return;
+      }
       if (!INPUT_KEYS.has(e.key)) return;
-      keys[e.key] = true;
+      // Lowercase Q/A for consistent read in the main loop
+      const k = (e.key === "Q" || e.key === "A") ? e.key.toLowerCase() : e.key;
+      keys[k] = true;
       lastInputAt = performance.now();
       e.preventDefault();
     });
     window.addEventListener("keyup", (e) => {
-      if (INPUT_KEYS.has(e.key)) keys[e.key] = false;
+      const k = (e.key === "Q" || e.key === "A") ? e.key.toLowerCase() : e.key;
+      if (INPUT_KEYS.has(e.key) || INPUT_KEYS.has(k)) keys[k] = false;
     });
+
+    // -- Drone mode: toggle + thrust lever ---------------------
+    const droneToggleEl = $("droneToggle");
+    const droneLeverEl  = $("droneLever");
+    const droneTrackEl  = $("droneTrack");
+    const droneFillEl   = $("droneFill");
+    const droneHandleEl = $("droneHandle");
+    const droneValEl    = $("droneVal");
+
+    function updateDroneLeverUI() {
+      const pct = Math.round(craft.droneThrust * 100);
+      droneFillEl.style.height = pct + "%";
+      droneHandleEl.style.top = (100 - pct) + "%";
+      droneValEl.textContent = pct + "%";
+    }
+    function setDroneThrust(v) {
+      craft.droneThrust = clamp(v, 0, 1);
+      updateDroneLeverUI();
+    }
+    function toggleDroneMode(force) {
+      const next = (typeof force === "boolean") ? force : !craft.droneMode;
+      if (next === craft.droneMode) return;
+      craft.droneMode = next;
+      droneToggleEl.classList.toggle("on", next);
+      droneLeverEl.hidden = !next;
+      if (next) {
+        craft.mode = "drone";
+        craft.flightForm = null;
+        craft.pitch = 0;
+        craft.roll = 0;
+        craftEntity.billboard.image = SPRITES.drone;
+        craftEntity.billboard.scale = 0.42;
+        setDroneThrust(0);
+        // Nudge timestamp so the autopilot bail-out doesn't kick in
+        // the instant you flip into drone mode.
+        lastInputAt = performance.now();
+        toast("Drone mode.", "arrows · Q/A for thrust · D to exit");
+      } else {
+        // Hand control back to plane flight — let detectMode re-evaluate
+        // on the next loop tick.
+        craft.mode = "plane";
+        craft.flightForm = "prop";
+        craftEntity.billboard.image = SPRITES.plane;
+        craftEntity.billboard.scale = 0.42;
+        toast("Plane mode.", "back to normal flight");
+      }
+    }
+    droneToggleEl.addEventListener("click", () => toggleDroneMode());
+
+    // Lever drag (pointer-based so it works on mouse + touch)
+    let leverDragging = false;
+    function pointToThrust(clientY) {
+      const r = droneTrackEl.getBoundingClientRect();
+      const t = 1 - clamp((clientY - r.top) / r.height, 0, 1);
+      setDroneThrust(t);
+      lastInputAt = performance.now();
+    }
+    droneTrackEl.addEventListener("pointerdown", (e) => {
+      leverDragging = true;
+      droneTrackEl.setPointerCapture(e.pointerId);
+      pointToThrust(e.clientY);
+      e.preventDefault();
+    });
+    droneTrackEl.addEventListener("pointermove", (e) => {
+      if (!leverDragging) return;
+      pointToThrust(e.clientY);
+    });
+    const releaseLever = (e) => {
+      if (!leverDragging) return;
+      leverDragging = false;
+      try { droneTrackEl.releasePointerCapture(e.pointerId); } catch {}
+    };
+    droneTrackEl.addEventListener("pointerup", releaseLever);
+    droneTrackEl.addEventListener("pointercancel", releaseLever);
+    updateDroneLeverUI();
 
     // Also release input when tab blurs
     window.addEventListener("blur", () => Object.keys(keys).forEach((k) => (keys[k] = false)));
@@ -3247,11 +3394,12 @@
       const hasInput =
         keys["ArrowLeft"] || keys["ArrowRight"] ||
         keys["ArrowUp"]   || keys["ArrowDown"]  ||
-        keys[" "];
-      const autopilot = !hasInput && (now - lastInputAt) > 2200;
+        keys[" "] || keys["q"] || keys["a"];
+      // Drone mode is manual-only — no autopilot wander.
+      const autopilot = !craft.droneMode && !hasInput && (now - lastInputAt) > 2200;
 
       modeEl.classList.toggle("auto", autopilot);
-      modeLabel.textContent = autopilot ? "Autopilot" : "Pilot";
+      modeLabel.textContent = craft.droneMode ? "Drone" : (autopilot ? "Autopilot" : "Pilot");
       document.body.classList.toggle("autopilot", autopilot);
 
       // --- Controls or autopilot ------------------------------
@@ -3283,6 +3431,25 @@
           craft.pitch = lerp(sa.p, sb.p, f);
           craft.roll  = lerp(sa.r, sb.r, f);
         }
+      } else if (craft.droneMode) {
+        // --- Drone controls --------------------------------------
+        // Q raises thrust, A lowers; the lever drives forward speed.
+        if (keys["q"]) setDroneThrust(craft.droneThrust + DRONE_LEVER_RATE * dt);
+        if (keys["a"]) setDroneThrust(craft.droneThrust - DRONE_LEVER_RATE * dt);
+        // Space = full-send override while held (doesn't move the lever)
+        const thrust = keys[" "] ? 1 : craft.droneThrust;
+        // Yaw with Left/Right, altitude with Up/Down (direct, like a drone)
+        if (keys["ArrowLeft"])  craft.heading = (craft.heading - DRONE_YAW_DEG_S * dt + 360) % 360;
+        if (keys["ArrowRight"]) craft.heading = (craft.heading + DRONE_YAW_DEG_S * dt + 360) % 360;
+        if (keys["ArrowUp"])   craft.alt += DRONE_CLIMB_MS * dt;
+        if (keys["ArrowDown"]) craft.alt -= DRONE_CLIMB_MS * dt;
+        craft.speed = thrust * DRONE_TOP_SPEED;
+        // A drone holds altitude on its own — stay flat so the pitch
+        // term in the altitude integrator doesn't make us drift.
+        const turnBias =
+          (keys["ArrowRight"] ? 1 : 0) - (keys["ArrowLeft"] ? 1 : 0);
+        craft.roll  = lerp(craft.roll, turnBias * 14, 3 * dt);
+        craft.pitch = 0;
       } else if (autopilot) {
         const target = waypoints[0];
         // --- Transit / approach / orbit profile ----------------
@@ -3471,7 +3638,8 @@
 
       // Keep plane strictly above the ground at all modes
       let minAlt;
-      if (newMode === "car") minAlt = groundH + 1.6;
+      if (craft.droneMode)        minAlt = groundH + 0.8;
+      else if (newMode === "car") minAlt = groundH + 1.6;
       else if (newMode === "ship") minAlt = groundH + 0.6;
       else minAlt = groundH + 2.0;
       if (craft.alt < minAlt) {
@@ -3480,8 +3648,9 @@
         if (craft.pitch < 0) craft.pitch = lerp(craft.pitch, 0, 6 * dt);
       }
 
-      // Mode transition (plane ↔ car ↔ ship)
-      if (newMode !== craft.mode) {
+      // Mode transition (plane ↔ car ↔ ship) — skipped while the
+      // pilot is driving the drone; the drone stays a drone.
+      if (!craft.droneMode && newMode !== craft.mode) {
         announceMode(craft.mode, newMode);
         craft.mode = newMode;
         craft.flightForm = null; // force re-apply below
@@ -3495,7 +3664,7 @@
       }
 
       // Airborne: swap sprite by speed (prop / jumbo / jet)
-      if (craft.mode === "plane") {
+      if (!craft.droneMode && craft.mode === "plane") {
         const nextForm = flightFormFor(craft.speed);
         if (nextForm !== craft.flightForm) {
           craft.flightForm = nextForm;
