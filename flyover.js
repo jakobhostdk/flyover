@@ -718,11 +718,12 @@
       droneMode: false, // when true: hover-style quadcopter controls
       droneThrust: 0,   // -1..+1 — forward (+) or reverse (-) thrust lever
     };
-    const DRONE_TOP_SPEED       = 28;   // m/s ≈ 100 km/h at full lever
-    const DRONE_TURBO_TOP_SPEED = 180;  // m/s ≈ 650 km/h while Shift is held
-    const DRONE_CLIMB_MS  = 10;   // m/s climb/descend while Up/Down held
+    const DRONE_TOP_SPEED       = 60;   // m/s ≈ 215 km/h at full lever
+    const DRONE_TURBO_TOP_SPEED = 400;  // m/s ≈ 1440 km/h while Shift is held
+    const DRONE_CLIMB_MS  = 25;   // m/s climb/descend while Up/Down held
     const DRONE_YAW_DEG_S = 55;   // ° per second — matches the plane's turn rate
     const DRONE_LEVER_RATE = 1.1; // lever units per second from Q/A
+    const DRONE_SHIFT_CLIMB_MULT = 6;   // Shift turbocharges climb/descent
 
     // Position/orientation entity (plain billboard sprite)
     const craftEntity = viewer.entities.add({
@@ -3487,7 +3488,7 @@
         // Shift turbo: top speed and climb/descent rate scale up so
         // the drone can rocket between places.
         const topSpd = keys.Shift ? DRONE_TURBO_TOP_SPEED : DRONE_TOP_SPEED;
-        const climbRate = DRONE_CLIMB_MS * (keys.Shift ? 3.2 : 1);
+        const climbRate = DRONE_CLIMB_MS * (keys.Shift ? DRONE_SHIFT_CLIMB_MULT : 1);
         // Turn + bank like the plane does — same yaw rate, same roll
         // angles, same lerp speed. Feels like a curve instead of a
         // spin-in-place when the lever is engaged.
