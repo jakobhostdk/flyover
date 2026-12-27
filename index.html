@@ -184,17 +184,34 @@
       body.autopilot .waypoints:hover { opacity: 1; pointer-events: auto; }
     }
 
-    /* ---------- Waypoints card (top-left) ---------- */
-    .waypoints {
+    /* ---------- Top-left column: search row + waypoints ----------
+       Single stack so the two never overlap. Each child opts back
+       into pointer events; the wrapper itself is transparent to
+       clicks so it doesn't swallow map input in its empty gap. */
+    .top-left-stack {
       position: absolute; top: 60px; left: 22px;
+      z-index: 30;
+      display: flex; flex-direction: column; align-items: flex-start;
+      gap: 12px;
+      max-width: calc(100% - 44px);
+      max-height: calc(100dvh - 80px);
+      pointer-events: none;
+    }
+    .top-left-stack > * { pointer-events: auto; }
+
+    /* ---------- Waypoints card (inside the top-left stack) ---------- */
+    .waypoints {
       background: rgba(251, 245, 232, 0.86);
       border: 1px solid rgba(14, 59, 67, 0.25);
       border-radius: 10px;
       padding: 10px 12px 10px;
       min-width: 192px; max-width: 220px;
+      max-height: calc(100dvh - 180px);
+      overflow-y: auto; overscroll-behavior: contain;
       backdrop-filter: blur(6px);
       -webkit-backdrop-filter: blur(6px);
     }
+    .waypoints[hidden] { display: none; }
     .waypoints h3 {
       margin: 0 0 8px; display: flex; justify-content: space-between; align-items: baseline;
       font-family: "DM Mono", monospace; font-weight: 500;
@@ -528,13 +545,28 @@
     }
     .hint em { color: var(--rust-soft); font-style: italic; font-family: "Fraunces", serif; letter-spacing: 0; text-transform: none; font-size: 11px; }
 
-    /* ---------- Always-visible floating tools (top-left row) ---- */
+    /* ---------- Always-visible floating tools (top-left row) ----
+       Lives inside .top-left-stack — layout comes from the parent
+       column, not a hand-rolled top offset. */
     .float-tools {
-      position: absolute; top: 72px; left: 26px;
-      z-index: 30;
       display: flex; align-items: center; gap: 6px;
       flex-wrap: wrap;
-      max-width: calc(100% - 52px);
+      max-width: 100%;
+    }
+
+    /* Visually hidden label for icon-only buttons. */
+    .sr-only {
+      position: absolute; width: 1px; height: 1px;
+      padding: 0; margin: -1px; overflow: hidden;
+      clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+    }
+    /* "Pressed/open" state shared by the waypoints visibility toggle
+       (and any future time-btn that stays latched). */
+    .time-btn.pressed {
+      background: var(--rust); color: var(--paper);
+      border-color: var(--rust);
+      transform: translateY(2px);
+      box-shadow: 0 0 0 var(--ink);
     }
     .lucky-float {
       background: var(--rust); color: var(--paper);
@@ -597,8 +629,7 @@
     .drone-toggle.on .glyph { filter: none; opacity: 1; }
 
     .drone-lever {
-      position: absolute; right: 30px; top: 50%;
-      transform: translateY(-50%);
+      position: absolute; left: 30px; bottom: 30px;
       width: 60px; height: 240px;
       background: rgba(251, 245, 232, 0.9);
       border: 1.5px solid var(--ink);
@@ -627,11 +658,23 @@
       margin: 2px 0;
       cursor: pointer;
     }
+    /* Mid-line = hover (zero thrust). Above = forward, below = reverse. */
+    .drone-lever .track::before {
+      content: ""; position: absolute;
+      left: -3px; right: -3px; top: 50%;
+      height: 1.5px; margin-top: -0.75px;
+      background: rgba(14, 59, 67, 0.45);
+      pointer-events: none;
+    }
     .drone-lever .fill {
-      position: absolute; left: 0; right: 0; bottom: 0;
+      position: absolute; left: 0; right: 0;
+      top: 50%; height: 0;
       background: linear-gradient(to top, var(--rust) 0%, var(--rust-soft) 100%);
       border-radius: 5px;
-      transition: height 0.05s linear;
+      transition: top 0.05s linear, height 0.05s linear, background 0.15s;
+    }
+    .drone-lever .fill.reverse {
+      background: linear-gradient(to bottom, #2563eb 0%, #60a5fa 100%);
     }
     .drone-lever .handle {
       position: absolute; left: 50%;
@@ -820,8 +863,15 @@
 
     @media (hover: none) and (pointer: coarse) and (max-width: 500px) {
       /* On phone the course card dominates the top — park the tools
-         along the bottom-left above the touch pads instead. */
+         along the bottom-left above the touch pads instead. The
+         top-left stack dissolves so each child uses its own absolute
+         placement again. */
+      .top-left-stack {
+        position: static; display: contents;
+        max-width: none; max-height: none;
+      }
       .float-tools {
+        position: absolute;
         top: auto; bottom: 94px; left: 14px;
         max-width: calc(100% - 28px);
         gap: 4px;
@@ -831,7 +881,11 @@
       .plane-toggle { width: 28px; height: 28px; font-size: 13px; }
     }
     @media (hover: none) and (pointer: coarse) and (max-height: 450px) and (orientation: landscape) {
-      .float-tools { top: auto; bottom: 70px; left: 14px; }
+      .top-left-stack {
+        position: static; display: contents;
+        max-width: none; max-height: none;
+      }
+      .float-tools { position: absolute; top: auto; bottom: 70px; left: 14px; }
     }
 
     /* ---------- "Fly around me" primary button ---------- */
@@ -1060,7 +1114,10 @@
 
     /* -------- Phone landscape (short height) -------- */
     @media (hover: none) and (pointer: coarse) and (max-height: 450px) and (orientation: landscape) {
-      .waypoints { top: 48px; min-width: 150px; max-width: 180px; padding: 6px 8px; }
+      .waypoints {
+        position: absolute; top: 48px; left: 10px;
+        min-width: 150px; max-width: 180px; padding: 6px 8px;
+      }
       .photos    { display: none; }
       .minimap   { width: 86px; height: 86px; top: 50px; right: 110px; }
       .compass   { width: 48px; height: 48px; top: 50px; right: 18px; }
@@ -1482,7 +1539,19 @@
       </div>
     </div>
 
-    <div class="waypoints">
+    <div class="top-left-stack">
+    <div class="float-tools">
+      <button id="lucky" class="lucky-float" title="Warp to a random scenic place on Earth">🎲 Lucky</button>
+      <input id="warpFloat" class="warp-float" type="text" placeholder="warp to address…" autocomplete="off" />
+      <button id="planeToggle" class="plane-toggle" title="Show / hide the plane">✈</button>
+      <button id="wpToggle" class="time-btn" aria-controls="waypoints" aria-expanded="true" title="Hide waypoints">
+        <span aria-hidden="true">📍</span><span class="sr-only">Hide waypoints</span>
+      </button>
+      <button id="timeBtn" class="time-btn" title="Time machine — replay a Google Timeline trip">⏱</button>
+      <button id="stayBtn" class="time-btn" title="Jump to the next place you stayed > 2 hours">🛏</button>
+    </div>
+
+    <div id="waypoints" class="waypoints">
       <h3>Course <span class="count" id="wpCount">0 pts</span></h3>
       <ul id="wpList"></ul>
       <button class="add" id="addWp">+ Drop a waypoint</button>
@@ -1506,6 +1575,7 @@
       <button class="flyme" id="flyMe" title="Use this device's GPS and orbit around your position">📍 fly over me</button>
       <button class="clearall" id="clearAll" title="Clear every waypoint">✕ clear all</button>
     </div>
+    </div><!-- /.top-left-stack -->
 
     <div id="minimap" class="minimap"></div>
 
@@ -1569,14 +1639,6 @@
       <button class="tp" data-k="ArrowUp"   aria-label="climb">▴</button>
       <button class="tp" data-k="ArrowDown" aria-label="descend">▾</button>
     </div>
-  </div>
-
-  <div class="float-tools">
-    <button id="lucky" class="lucky-float" title="Warp to a random scenic place on Earth">🎲 Lucky</button>
-    <input id="warpFloat" class="warp-float" type="text" placeholder="warp to address…" autocomplete="off" />
-    <button id="planeToggle" class="plane-toggle" title="Show / hide the plane">✈</button>
-    <button id="timeBtn" class="time-btn" title="Time machine — replay a Google Timeline trip">⏱</button>
-    <button id="stayBtn" class="time-btn" title="Jump to the next place you stayed > 2 hours">🛏</button>
   </div>
 
   <div class="tm-panel" id="tmPanel" hidden>

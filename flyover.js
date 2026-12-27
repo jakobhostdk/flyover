@@ -716,12 +716,13 @@
       targetSpeed: 55, // m/s — what cruise settles at
       flightForm: "prop", // prop | jumbo | jet (chosen by speed when airborne)
       droneMode: false, // when true: hover-style quadcopter controls
-      droneThrust: 0,   // 0..1 — forward thrust lever
+      droneThrust: 0,   // -1..+1 — forward (+) or reverse (-) thrust lever
     };
-    const DRONE_TOP_SPEED = 28;   // m/s ≈ 100 km/h at full lever
+    const DRONE_TOP_SPEED       = 28;   // m/s ≈ 100 km/h at full lever
+    const DRONE_TURBO_TOP_SPEED = 180;  // m/s ≈ 650 km/h while Shift is held
     const DRONE_CLIMB_MS  = 10;   // m/s climb/descend while Up/Down held
-    const DRONE_YAW_DEG_S = 70;   // ° per second from Left/Right
-    const DRONE_LEVER_RATE = 1.1; // lever units (0..1) per second from Q/A
+    const DRONE_YAW_DEG_S = 55;   // ° per second — matches the plane's turn rate
+    const DRONE_LEVER_RATE = 1.1; // lever units per second from Q/A
 
     // Position/orientation entity (plain billboard sprite)
     const craftEntity = viewer.entities.add({
@@ -3060,6 +3061,9 @@
       // Don't hijack arrow / space when the user is typing in a field
       const tag = (e.target && e.target.tagName) || "";
       if (tag === "INPUT" || tag === "TEXTAREA") return;
+      // Track Shift state as a modifier so holding it can boost
+      // climb / descent in drone mode.
+      if (e.key === "Shift") { keys.Shift = true; return; }
       // D toggles drone mode (single-press, not held)
       if (!e.repeat && (e.key === "d" || e.key === "D")) {
         toggleDroneMode();
@@ -3074,6 +3078,7 @@
       e.preventDefault();
     });
     window.addEventListener("keyup", (e) => {
+      if (e.key === "Shift") { keys.Shift = false; return; }
       const k = (e.key === "Q" || e.key === "A") ? e.key.toLowerCase() : e.key;
       if (INPUT_KEYS.has(e.key) || INPUT_KEYS.has(k)) keys[k] = false;
     });
@@ -3087,13 +3092,25 @@
     const droneValEl    = $("droneVal");
 
     function updateDroneLeverUI() {
-      const pct = Math.round(craft.droneThrust * 100);
-      droneFillEl.style.height = pct + "%";
-      droneHandleEl.style.top = (100 - pct) + "%";
-      droneValEl.textContent = pct + "%";
+      const t = craft.droneThrust;        // -1..+1
+      const pct = Math.round(t * 100);
+      const handleTopPct = 50 - t * 50;   // +1 → 0% (top), 0 → 50%, -1 → 100%
+      droneHandleEl.style.top = handleTopPct + "%";
+      if (t >= 0) {
+        droneFillEl.style.top = handleTopPct + "%";
+        droneFillEl.style.height = (50 - handleTopPct) + "%";
+      } else {
+        droneFillEl.style.top = "50%";
+        droneFillEl.style.height = (handleTopPct - 50) + "%";
+      }
+      droneFillEl.classList.toggle("reverse", t < 0);
+      droneValEl.textContent =
+        pct > 0 ? "+" + pct + "%" :
+        pct < 0 ? pct + "%"       :
+        "HOVER";
     }
     function setDroneThrust(v) {
-      craft.droneThrust = clamp(v, 0, 1);
+      craft.droneThrust = clamp(v, -1, 1);
       updateDroneLeverUI();
     }
     function toggleDroneMode(force) {
@@ -3126,12 +3143,40 @@
     }
     droneToggleEl.addEventListener("click", () => toggleDroneMode());
 
+    // -- Waypoints panel: show / hide (persisted) --------------
+    const WP_VIS_KEY = "flyover.waypoints.visible.v1";
+    const wpToggleEl = $("wpToggle");
+    const wpPanelEl  = $("waypoints");
+    const wpSrLabel  = wpToggleEl.querySelector(".sr-only");
+    function applyWpVisible(open) {
+      wpPanelEl.hidden = !open;
+      wpToggleEl.classList.toggle("pressed", open);
+      wpToggleEl.setAttribute("aria-expanded", open ? "true" : "false");
+      const label = open ? "Hide waypoints" : "Show waypoints";
+      wpToggleEl.title = label;
+      if (wpSrLabel) wpSrLabel.textContent = label;
+    }
+    function loadWpVisible() {
+      try {
+        const raw = localStorage.getItem(WP_VIS_KEY);
+        if (raw == null) return true;
+        return JSON.parse(raw) !== false;
+      } catch { return true; }
+    }
+    wpToggleEl.addEventListener("click", () => {
+      const next = wpPanelEl.hidden; // currently hidden → open it
+      try { localStorage.setItem(WP_VIS_KEY, JSON.stringify(next)); } catch {}
+      applyWpVisible(next);
+    });
+    applyWpVisible(loadWpVisible());
+
     // Lever drag (pointer-based so it works on mouse + touch)
     let leverDragging = false;
     function pointToThrust(clientY) {
       const r = droneTrackEl.getBoundingClientRect();
-      const t = 1 - clamp((clientY - r.top) / r.height, 0, 1);
-      setDroneThrust(t);
+      const frac = clamp((clientY - r.top) / r.height, 0, 1); // 0 top → 1 bottom
+      // Top of track = +1 forward, middle = 0 hover, bottom = -1 reverse
+      setDroneThrust(1 - frac * 2);
       lastInputAt = performance.now();
     }
     droneTrackEl.addEventListener("pointerdown", (e) => {
@@ -3433,22 +3478,33 @@
         }
       } else if (craft.droneMode) {
         // --- Drone controls --------------------------------------
-        // Q raises thrust, A lowers; the lever drives forward speed.
+        // Q raises thrust, A lowers; the lever drives forward (positive)
+        // or reverse (negative) motion. Range is -1..+1.
         if (keys["q"]) setDroneThrust(craft.droneThrust + DRONE_LEVER_RATE * dt);
         if (keys["a"]) setDroneThrust(craft.droneThrust - DRONE_LEVER_RATE * dt);
-        // Space = full-send override while held (doesn't move the lever)
+        // Space = full forward override while held (doesn't move the lever)
         const thrust = keys[" "] ? 1 : craft.droneThrust;
-        // Yaw with Left/Right, altitude with Up/Down (direct, like a drone)
-        if (keys["ArrowLeft"])  craft.heading = (craft.heading - DRONE_YAW_DEG_S * dt + 360) % 360;
-        if (keys["ArrowRight"]) craft.heading = (craft.heading + DRONE_YAW_DEG_S * dt + 360) % 360;
-        if (keys["ArrowUp"])   craft.alt += DRONE_CLIMB_MS * dt;
-        if (keys["ArrowDown"]) craft.alt -= DRONE_CLIMB_MS * dt;
-        craft.speed = thrust * DRONE_TOP_SPEED;
+        // Shift turbo: top speed and climb/descent rate scale up so
+        // the drone can rocket between places.
+        const topSpd = keys.Shift ? DRONE_TURBO_TOP_SPEED : DRONE_TOP_SPEED;
+        const climbRate = DRONE_CLIMB_MS * (keys.Shift ? 3.2 : 1);
+        // Turn + bank like the plane does — same yaw rate, same roll
+        // angles, same lerp speed. Feels like a curve instead of a
+        // spin-in-place when the lever is engaged.
+        if (keys["ArrowLeft"]) {
+          craft.heading = (craft.heading - DRONE_YAW_DEG_S * dt + 360) % 360;
+          craft.roll = lerp(craft.roll, -32, 4 * dt);
+        } else if (keys["ArrowRight"]) {
+          craft.heading = (craft.heading + DRONE_YAW_DEG_S * dt + 360) % 360;
+          craft.roll = lerp(craft.roll, 32, 4 * dt);
+        } else {
+          craft.roll = lerp(craft.roll, 0, 2.6 * dt);
+        }
+        if (keys["ArrowUp"])   craft.alt += climbRate * dt;
+        if (keys["ArrowDown"]) craft.alt -= climbRate * dt;
+        craft.speed = thrust * topSpd;
         // A drone holds altitude on its own — stay flat so the pitch
         // term in the altitude integrator doesn't make us drift.
-        const turnBias =
-          (keys["ArrowRight"] ? 1 : 0) - (keys["ArrowLeft"] ? 1 : 0);
-        craft.roll  = lerp(craft.roll, turnBias * 14, 3 * dt);
         craft.pitch = 0;
       } else if (autopilot) {
         const target = waypoints[0];
@@ -3619,8 +3675,13 @@
         craft.pitch   = lerp(craft.pitch, pitchRate, 2.4 * dt);
         craft.heading = (craft.heading + turnRate * dt + 360) % 360;
 
-        if (keys[" "]) craft.speed = Math.min(topSpeedFor(craft.mode), craft.speed + 35 * dt);
-        else           craft.speed = lerp(craft.speed, cruiseFor(craft.mode), 0.6 * dt);
+        // Q accelerates, A decelerates (like a throttle lever).
+        // Shift triples the rate for a steeper push.
+        const accelRate = 40 * (keys.Shift ? 3 : 1);
+        if      (keys["q"]) craft.speed = Math.min(topSpeedFor(craft.mode), craft.speed + accelRate * dt);
+        else if (keys["a"]) craft.speed = Math.max(0, craft.speed - accelRate * dt);
+        else if (keys[" "]) craft.speed = Math.min(topSpeedFor(craft.mode), craft.speed + 35 * dt);
+        else                craft.speed = lerp(craft.speed, cruiseFor(craft.mode), 0.6 * dt);
       }
 
       // --- Integrate ------------------------------------------
