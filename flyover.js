@@ -1053,7 +1053,9 @@
     // Whichever term demands more zoom-out wins.
     function zoomForState(ms, alt) {
       const speedZ = 13 - Math.log2(Math.max(5, ms) / 5);
-      const altZ   = 14 - Math.log2(Math.max(150, alt) / 150);
+      // Steeper altitude falloff so ~10–20 km altitude pulls back to
+      // country-scale (z ~5–6, e.g. France fits in the minimap).
+      const altZ   = 14 - 1.4 * Math.log2(Math.max(150, alt) / 150);
       return clamp(Math.round(Math.min(speedZ, altZ)), 4, 15);
     }
     function updateMinimap(now) {
