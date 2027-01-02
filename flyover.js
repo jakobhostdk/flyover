@@ -1048,12 +1048,13 @@
     let miniFollowDisabled = false;
     let miniRouteLayer = null;
     const miniRouteMarkers = [];
-    // Pick a Leaflet zoom level for the current ground speed so the
-    // minimap always shows roughly the next ~10 s of travel: slow →
-    // zoomed-in street view, fast → pulled-back regional view.
-    function zoomForSpeed(ms) {
-      const z = 13 - Math.log2(Math.max(5, ms) / 5);
-      return clamp(Math.round(z), 4, 15);
+    // Pick a Leaflet zoom level from ground speed AND altitude: slow
+    // and low → street view, fast OR high → pulled-back regional view.
+    // Whichever term demands more zoom-out wins.
+    function zoomForState(ms, alt) {
+      const speedZ = 13 - Math.log2(Math.max(5, ms) / 5);
+      const altZ   = 14 - Math.log2(Math.max(150, alt) / 150);
+      return clamp(Math.round(Math.min(speedZ, altZ)), 4, 15);
     }
     function updateMinimap(now) {
       if (now - lastMiniUpdate < 120) return;
@@ -1062,7 +1063,7 @@
       const el = planeMarker.getElement();
       if (el) el.style.setProperty("--h", craft.heading + "deg");
       if (!miniFollowDisabled) {
-        const z = zoomForSpeed(craft.speed);
+        const z = zoomForState(craft.speed, craft.alt);
         if (z !== mini.getZoom()) {
           mini.setView([craft.lat, craft.lon], z, { animate: false });
         } else {
